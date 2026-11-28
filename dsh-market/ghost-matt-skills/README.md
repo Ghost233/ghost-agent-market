@@ -4,14 +4,14 @@
 
 ## 安装
 
-当前版本为 `0.2.1`。从 [GitHub Release](https://github.com/Ghost233/ghost-agent-market/releases/tag/dsh-ghost-matt-skills-v0.2.1) 安装：Desktop 在 Plugins 的 Bundle 安装入口使用以下安装包 URL；Web CLI 使用下方命令。已有同名 Bundle 时安装新版本，然后重启 DSH。
+当前版本为 `0.2.2`。从 [GitHub Release](https://github.com/Ghost233/ghost-agent-market/releases/tag/dsh-ghost-matt-skills-v0.2.2) 安装：Desktop 在 Plugins 的 Bundle 安装入口使用以下安装包 URL；Web CLI 使用下方命令。已有同名 Bundle 时安装新版本，然后重启 DSH。
 
 ```text
-https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-matt-skills-v0.2.1/dsh-ghost-matt-skills-0.2.1.tgz
+https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-matt-skills-v0.2.2/dsh-ghost-matt-skills-0.2.2.tgz
 ```
 
 ```sh
-dsh plugin --profile web add https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-matt-skills-v0.2.1/dsh-ghost-matt-skills-0.2.1.tgz
+dsh plugin --profile web add https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-matt-skills-v0.2.2/dsh-ghost-matt-skills-0.2.2.tgz
 ```
 
 需要验证未发布源码时，在仓库根目录使用 `npm pack ./dsh-market/ghost-matt-skills --pack-destination /tmp`，再安装生成的本地包。
@@ -39,7 +39,7 @@ Matt 中文版维持原始行为；例如 `implement-spec` 在独立 worktree �
 
 `spec-delivery` 使用 DSH 原生 agent team：Lead 协调共享任务板，实现成员按文件归属并行开发，审查成员按 Standards 和 Spec 两个轴并行审查。成员共享 checkout，Git 与集成由 Lead 串行执行；逐阶段审查、复盘并清零 P0/P1/P2，合并阶段 PR 后总审查并提交总 PR。仅在用户明确要求时合并总 PR。
 
-运行 `spec-delivery` 前，需在宿主 Plugins 中启用 [Agent Teams](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/agent-team-profile/README.md)，确认存在 `spawn_teammate` 和 `team_task_*` 工具。缺少能力时报告阻塞，不退回普通子代理或单代理实施。此 Bundle 只提供技能，不代替用户安装或启用 team 插件。
+运行 `spec-delivery` 前，在当前根会话的「模型与推理等级 → 智能体团队协作」开启团队模式。技能会先确认共享任务板可读，再用 `subagent` 或 `subagent_fork` 创建所需成员。PTC 模式下，这些工具通过 `run_code` 内的 `tools` 调用。 [Agent Teams 使用说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-agent-team/README.zh.md)
 
 Matt 技能的平台适配仅转换技能引用、调用策略和子代理接口。子代理通过实际可用的 DSH spawn 型工具委派，继承宿主模型设置；不强制安装 Codex、不假装 DSH 支持 Terra/xhigh 参数。配置缺少必要委派能力时明确报告限制。Bundle 不注册新模型、不开启额外权限、不执行技能内脚本。
 

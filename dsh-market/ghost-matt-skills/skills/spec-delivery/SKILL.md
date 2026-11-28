@@ -5,15 +5,17 @@ description: "使用 DSH 原生 agent team 并行实施已确认 spec，逐阶�
 
 # Spec 完整交付
 
-这是 DSH 专用版本。用户通过技能选择器调用，也可在允许模型调用时使用 `skill({ name: "spec-delivery" })`。复用当前对话已确认的 spec、工单和授权，缺少影响实施的信息才提问。
+这是 DSH 专用版本。用户通过技能选择器调用，模型也可通过当前工具入口调用 `skill` 加载本技能。复用当前对话已确认的 spec、工单和授权，缺少影响实施的信息才提问。面向用户的解释和回复使用中文。
 
 本版本使用原生 agent team 的共享 checkout、成员消息和任务板。它取代 `implement-spec` 的独立子代理、每人一个 worktree 和 merger 调度，保留任务图、TDD、阶段审查和总交付要求。
 
 ## 建立团队
 
-先确认当前会话具有 Lead 身份，以及 `spawn_teammate`、`send_message`、`list_agents`、`wait_agent` 和四个 `team_task_*` 工具。按宿主实际 schema 调用，继承宿主模型配置。缺少原生 team 能力时，报告缺失项和启用条件，停止依赖团队的开发，不退回普通子代理或单代理实施。
+先确认当前会话是根会话，由 Lead 组织交付。按本轮宿主声明选用工具入口。原生工具模式直接调用；PTC 模式在 `run_code` 的 `tools` 声明里核对绑定，并在 `run_code` 内用 `await tools.<名称>(参数)` 调用。两种模式均以本轮工具 schema 为准。
 
-仅 Lead 创建成员。复用已有成员，用 `send_message` 派发后续工作；新成员使用唯一名称。初始任务必须包含 spec 和工单指针、当前阶段、文件归属、验收命令、协作约束和结果回报位置。fresh 成员没有 Lead 的对话；fork 也不包含当前未完成轮次，必要信息须写进任务。
+1. **确认共享任务板。** 核对四个绑定 `team_task_create`、`team_task_get`、`team_task_list`、`team_task_update`，并以只读列表确认可用，空列表表示任务板可用。PTC 可执行 `run_code({ code: "inspect(await tools.team_task_list({ limit: 1 }))", description: "检查共享任务板" })`。团队模式关闭时，请用户在根会话的「模型与推理等级 → 智能体团队协作」开启。团队模式已开但仍缺绑定时，记录具体缺项。
+2. **确认可派工成员。** 用 `list_agents` 盘点成员，用 `send_message` 向可复用的成员派工。需要新成员时，由 Lead 调用当前声明中的 `subagent`（新上下文）或 `subagent_fork`（继承已完成轮次），保存返回的可寻址名称。新成员名称须唯一。初始任务须包含 spec 和工单指针、当前阶段、文件归属、验收命令、协作约束和结果回报位置。两种创建方式都要写明当前未完成轮次中的必要信息。
+3. **遇到缺口时接续已有进度。** 只有当前工作需要的能力确实缺失时，才挂起依赖它的工作。记录本轮工具入口、缺失绑定、受阻工单和解锁条件，保留已有任务板、候选和验收记录。团队模式或工具配置变化后，重新读取本轮工具声明并从原任务接续。
 
 - **Lead**：维护任务图和验收记录，协调文件归属，核对最终 diff，统一执行 Git、集成和 PR 操作。
 - **实现成员**：按文件或模块拆分，领取互不重叠的可执行工单，使用 `tdd` 实施并提供验证证据。有多个独立工单和可用成员时，同时推进；有依赖的工单等待前置验收。
@@ -51,4 +53,4 @@ Git 写操作由 Lead 串行执行。成员保持当前分支，不自行暂存�
 
 ## 平台依据
 
-原生 team 的安装和能力边界见 [DSH Agent Teams](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/agent-team/README.md)；工具与任务板语义见 [Team 工具](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/tool-agent-team/README.md) 和 [任务图定义](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/agent-team.md)。这些是实验接口，运行时以宿主暴露的工具定义为准。
+团队模式和任务板见 [Agent Teams](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/team/agent-team/README.zh.md) 与 [Team 工具](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/team/tool-agent-team/README.zh.md)。成员工具和 PTC 入口分别见 [成员工具迁移指南](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/upgrade-guide/v0.2.1-rc.2/agent-team-subagents/guide.zh.md) 和 [PTC 工具执行器](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/tool-executor-ptc/README.zh.md)。
