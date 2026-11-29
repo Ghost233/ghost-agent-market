@@ -11,7 +11,7 @@
     },
     {
       "name": "home-repo-coordinate",
-      "description": "协调跨仓库 feature：创建 worktree、启动子代理、同步进度。",
+      "description": "协调跨仓库 feature：为每个仓库 issue 建隔离 worktree、用 work_assign 派单（cwd 注入）、完工后用 work_verify 核验边界。",
       "invocation": {
         "modelInvocable": true,
         "userInvocable": true

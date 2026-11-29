@@ -1,10 +1,71 @@
-import { readFileSync, watch } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 export const name = 'ghost-home-repo';
-export const inject = ['skills'];
+export const inject = ['skills', 'tools'];
+
+const execFileAsync = promisify(execFile);
+// 宿主进程的 PATH 可能为空（例如 PTC 沙箱），用绝对 shell 路径并兜底 PATH。
+const SHELL = process.env.SHELL && process.env.SHELL.startsWith('/') ? process.env.SHELL : '/bin/bash';
+const SCRIPT_ENV = { ...process.env, PATH: process.env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin' };
+const VERIFY_SCRIPT = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/verify-boundaries.sh', import.meta.url));
+
+// ---------- work_verify：跨仓库改动边界核查 ----------
+// 不依赖任何 DSH 包：直接构造 ToolDefinition（name/description/parameters/output/execute）。
+function workVerifyTool() {
+  return {
+    name: 'work_verify',
+    description: '核对跨仓库改动边界。跑 verify-boundaries.sh：默认对照最新基线，只报告新增改动，并把不在 --expect 范围内的判为越界。派单前用 mode=snapshot 记基线，派单后跑 check 验收。',
+    parameters: {
+      type: 'object',
+      properties: {
+        root: { type: 'string', description: 'home repo 绝对路径；省略时用当前会话工作目录' },
+        mode: { type: 'string', enum: ['check', 'snapshot'], description: '默认 check；snapshot 记录新基线' },
+        repo: { type: 'string', description: '仓库目录名，如 ghost-agent-market' },
+        issue: { type: 'string', description: 'issue 号' },
+        slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
+        worktree: { type: 'string', description: '期望被改动的 worktree 绝对路径；省略时由 repo/issue/slug 推导' },
+        baseline: { type: 'string', description: '基线文件路径；省略时用最新一份' },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          exitCode: { type: 'number' },
+          report: { type: 'string' },
+        },
+        required: ['ok', 'report'],
+      },
+      render(_args, value) { return [{ type: 'text', text: value.report }]; },
+    },
+    async execute(args, exec) {
+      const root = args.root ?? exec?.agent?.session?.header?.cwd ?? process.cwd();
+      const mode = args.mode ?? 'check';
+      const argv = [VERIFY_SCRIPT, mode, '--root', root];
+      if (args.baseline) argv.push('--baseline', args.baseline);
+      const worktree = args.worktree ?? (args.repo && args.issue
+        ? `${root}/worktrees/${args.repo}/${args.issue}${args.slug ? `-${args.slug}` : ''}`
+        : undefined);
+      if (mode === 'check' && worktree) argv.push('--expect', worktree);
+      try {
+        const { stdout, stderr } = await execFileAsync(SHELL, argv, { cwd: root, env: SCRIPT_ENV, timeout: 180000, maxBuffer: 8 << 20 });
+        return { ok: true, exitCode: 0, report: `${stdout}${stderr}`.trim() };
+      } catch (error) {
+        const code = typeof error?.code === 'number' ? error.code : -1;
+        const detail = `${error?.stdout ?? ''}${error?.stderr ?? ''}`.trim();
+        const why = [error?.name, error?.message, error?.path].filter(Boolean).join(' | ');
+        return { ok: false, exitCode: code, report: detail || `verify 失败 (exit ${code}) [root=${root}]${why ? `: ${why}` : ''}` };
+      }
+    },
+  };
+}
 
 // ---------- 内置 skill（插件自带，静态注册） ----------
 const catalog = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url), 'utf8'));
@@ -83,8 +144,153 @@ async function scanRepoSkills(cwd, warn) {
   return { candidates, watchDirs };
 }
 
+
+// ---------- work_assign：把 issue 派给一个从 worktree 启动的子代理 ----------
+// 用 ctx.get('subagents') 机会性消费（宿主没有该服务时只是不可用，不拖垮插件）。
+const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
+
+async function ghIssue(repo, issue, cwd) {
+  const remote = await execFileAsync('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { env: SCRIPT_ENV })
+    .then((r) => r.stdout.trim())
+    .catch(() => '');
+  const slug = remote.replace(/^git@github\.com:/, '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
+  if (!slug) throw new Error(`无法从 ${cwd} 的 origin 解析出 <owner>/<repo>`);
+  const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', slug, '--json', 'title,body'], {
+    env: SCRIPT_ENV, timeout: 60000, maxBuffer: 8 << 20,
+  });
+  const parsed = JSON.parse(raw.stdout);
+  return { slug, title: parsed.title ?? '', body: parsed.body ?? '' };
+}
+
+function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout }) {
+  return [
+    `实现 ${repo} 的 issue #${issue}${title ? `：${title}` : ''}。`,
+    '',
+    `你的工作目录: ${worktree}`,
+    `你的分支:     ${branch}`,
+    `主 checkout（只读，禁止写入）: ${mainCheckout}`,
+    '',
+    '开工第一件事：',
+    '  git rev-parse --abbrev-ref HEAD',
+    `如果不是 ${branch}，停下，用 send_message 通知 lead，不要自己切分支。`,
+    '',
+    'issue 正文：',
+    '',
+    body || '（未取到正文，请用 gh issue view 查看）',
+    '',
+    '边界：',
+    '  只在这个 worktree 内写入。',
+    '  需要主 checkout 或其他仓库的信息时只读；需要改动就报告 lead。',
+    `  每次 bash 调用都带 workdir=${worktree}，文件用绝对路径（cd 不跨调用持久）。`,
+    '',
+    '完成后先写一行 workdir: <你实际的工作目录>，再写改动清单与验证结果。',
+  ].join('\n');
+}
+
+function workAssignTool(ctx) {
+  return {
+    name: 'work_assign',
+    description: '把仓库 issue 派给一个子代理，子代理从该 issue 的隔离 worktree 启动（cwd 注入），而不是从 home repo 启动。自动建 worktree、拉 issue 原文内联进 prompt、立即返回子代理名字。派单前请先用 work_verify mode=snapshot 记基线。',
+    parameters: {
+      type: 'object',
+      properties: {
+        repo: { type: 'string', description: '仓库目录名，如 ghost-agent-market' },
+        issue: { type: 'string', description: '仓库 issue 号' },
+        slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
+        branch: { type: 'string', description: '分支名；省略时用 issue/<issue>-<slug>' },
+        name: { type: 'string', description: '子代理名（小写字母数字连字符，≤32）；省略时自动生成' },
+        root: { type: 'string', description: 'home repo 绝对路径；省略时用当前会话工作目录' },
+        preset: { type: 'string', description: '子代理使用的 agent preset id；省略则继承父会话' },
+        model: { type: 'string', description: '子代理模型 id；需要同时给 provider' },
+        provider: { type: 'string', description: '子代理 LLM provider id' },
+      },
+      required: ['repo', 'issue'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          name: { type: 'string' },
+          worktree: { type: 'string' },
+          branch: { type: 'string' },
+          error: { type: 'string' },
+        },
+        required: ['ok'],
+      },
+      render(_args, value) {
+        return [{ type: 'text', text: value.ok
+          ? `已派单给子代理 ${value.name}\nworktree: ${value.worktree}\nbranch: ${value.branch}`
+          : `派单失败: ${value.error}` }];
+      },
+    },
+    async execute(args, exec) {
+      const subagents = typeof ctx.get === 'function' ? ctx.get('subagents') : undefined;
+      if (!subagents?.startActivation) return { ok: false, error: '宿主没有 ctx.subagents 服务，无法派单' };
+      const parent = exec?.agent;
+      if (!parent) return { ok: false, error: '没有调用方 agent' };
+
+      const root = args.root ?? parent?.session?.header?.cwd ?? process.cwd();
+      const repo = args.repo;
+      const issue = String(args.issue);
+      const slug = args.slug ?? 'work';
+      const branch = args.branch ?? `issue/${issue}-${slug}`;
+      const worktree = `${root}/worktrees/${repo}/${issue}-${slug}`;
+      const mainCheckout = `${root}/${repo}`;
+
+      try {
+        if (!existsSync(worktree)) {
+          const newScript = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/new-worktree.sh', import.meta.url));
+          await execFileAsync(SHELL, [newScript, repo, issue, slug, branch, '--root', root], {
+            env: SCRIPT_ENV, timeout: 180000, maxBuffer: 8 << 20,
+          });
+        }
+        const { title, body } = await ghIssue(repo, issue, worktree);
+        const prompt = buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout });
+
+        const wanted = args.name ?? `impl-${issue}`;
+        const name = NAME_RE.test(wanted) ? wanted : undefined;
+        const agentOptions = args.provider || args.model
+          ? { ...(args.provider ? { provider: args.provider } : {}), ...(args.model ? { model: args.model } : {}) }
+          : undefined;
+
+        const activation = await subagents.startActivation({
+          provider: 'spawn',
+          label: `${repo}#${issue}`,
+          ...(name ? { name } : {}),
+          delivery: 'parent',
+          parent,
+          signal: exec.signal,
+          cwd: worktree,
+          ...(args.preset ? { agentPreset: args.preset } : {}),
+          ...(agentOptions ? { agentOptions } : {}),
+          prompt: [{ type: 'text', text: prompt }],
+        });
+        return { ok: true, name: activation.name, worktree, branch };
+      } catch (error) {
+        return { ok: false, error: error?.message ?? String(error) };
+      }
+    },
+  };
+}
+
 export function apply(ctx) {
   const warn = (msg) => { try { ctx.logger?.warn?.(msg); } catch { console.warn(msg); } };
+  ctx.effect(() => ctx.tools.register(workVerifyTool()));
+  ctx.effect(() => ctx.tools.register(workAssignTool(ctx)));
+  // 顶层代理不许直接开子代理：必须走 work_assign（那里会注入 worktree cwd）。
+  // 逃生阀：设 DSH_HOME_REPO_NO_GUARD=1 可在不卸载插件的情况下关掉这条拦截。
+  const guardEnabled = process.env.DSH_HOME_REPO_NO_GUARD !== '1';
+  ctx.effect(() => ctx.tools.guard((execution) => {
+    if (!guardEnabled) return undefined;
+    if (execution.name !== 'subagent' && execution.name !== 'subagent_fork') return undefined;
+    const depth = execution.agent?.options?.subagentDepth ?? 0;
+    if (depth > 0) return undefined;
+    return {
+      reason: '顶层会话不直接开子代理。请改用 work_assign({ repo, issue, slug })，它会为这个 issue 建隔离 worktree 并把子代理的 cwd 指到那里；需要先记基线就调 work_verify({ mode: "snapshot" })。',
+    };
+  }));
   ctx.skills.registerProvider((control) => {
     const watchers = new Map(); // cwd -> FSWatcher[]
     const timers = new Map();   // cwd -> debounce timer

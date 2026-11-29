@@ -1,45 +1,41 @@
 # 子代理 Prompt 模板
 
-你在 {WORKTREE_PATH} 工作，负责 {REPO_NAME} 的 Issue #{ISSUE_NUMBER}。
+**正常流程不要手写 prompt。** `work_assign` 会按下面的结构自动生成，其中的 issue 正文是 `gh issue view` 的原文。
 
-## 你的任务
+只有插件不可用、必须手工派单时，才照这个结构填。
 
-{REPO_ISSUE_BODY}
+```markdown
+实现 <repo> 的 issue #<n>：<issue 标题>。
 
-## 总规格（来自 Home Repo）
+你的工作目录: <worktree 绝对路径>
+你的分支:     <分支名>
+主 checkout（只读，禁止写入）: <主 checkout 绝对路径>
 
-{TOTAL_SPEC_BODY}
+开工第一件事：
+  git rev-parse --abbrev-ref HEAD
+如果不是 <分支名>，停下，用 send_message 通知 lead，不要自己切分支。
 
-## 严格规则
+issue 正文：
 
-1. **只在 {WORKTREE_PATH} 目录下工作**
-   - 所有文件读写都在这个目录里
-   - 不要 cd 到其他目录
-   - 不要读其他仓库的文件
+<gh issue view <n> --repo <owner>/<repo> --json body -q .body 的原文>
 
-2. **不要读这些文件**
-   - 其他仓库的 AGENTS.md
-   - 其他仓库的 .agent-context.md
-   - 其他仓库的任何代码
+边界：
+  只在这个 worktree 内写入。
+  需要主 checkout 或其他仓库的信息时只读；需要改动就报告 lead。
+  每次 bash 调用都带 workdir=<worktree>，文件用绝对路径（cd 不跨调用持久）。
 
-3. **如果需要其他仓库的信息**
-   - 在回复里告诉我："我需要 <repo> 的 <interface> 接口定义"
-   - 我会提供给你
-   - 不要自己去读
+完成后先写一行 workdir: <你实际的工作目录>，再写改动清单与验证结果。
+```
 
-4. **完成后报告**
-   - 改了哪些文件
-   - 做了什么改动
-   - 有没有需要其他仓库配合的地方
+## 四条不能省的规则
 
-## 项目规范
+1. **issue 正文用原文**，不要总结。总结就是引入第三个版本。
+2. **工作目录、分支、主 checkout 三个绝对路径**写死。子代理没法自己推断出主 checkout 在哪。
+3. **开工先自证分支**。跑错分支的代价比多一条命令大得多。
+4. **回执第一行写实际工作目录**。这是唯一能证明它真的在 worktree 里的证据。
 
-{REPO_AGENTS_MD}
+## 不要做的
 
-## 接口定义（如果需要）
-
-{INTERFACES}
-
-## 当前任务上下文
-
-先读 {WORKTREE_PATH}/.agent-context.md 确认上下文。
+- 不要在 prompt 里复述仓库的 `AGENTS.md`——cwd 落到 worktree 后，仓库自己那份会被自动加载。
+- 不要在 worktree 里写 `AGENTS.md`——那是仓库的受版本控制文件，写了就是改它。
+- 不要写"请务必遵守"之类的话。能机械执行的都交给工具。
