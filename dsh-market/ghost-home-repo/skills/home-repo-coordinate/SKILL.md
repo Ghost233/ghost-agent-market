@@ -66,6 +66,21 @@ work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>
 - 需求不对 → 改 issue 正文，重新 `work_assign`（旧子代理 `dispose` 或让它停）。
 - 超出范围 → 拆成新 issue，另派。
 
+## 配置（Plugins → Home Repo）
+
+字段结构对齐 DSH 自带的 Subagent 设置页：默认模型 + 允许模型列表。
+
+| 字段 | 作用 |
+|---|---|
+| **子代理模型 → 默认模型** | `work_assign` 没显式指定时用它。留空则继承父会话模型。 |
+| **子代理模型 → 允许模型** | `work_assign` 显式传 `provider`/`model` 时的白名单。留空表示不限制。不在列表内会直接报错并列出可选值。 |
+| **子代理模型 → 启用** | 关掉后完全不注入模型，子代理一律继承父会话。 |
+| **边界守卫 → 拦截直调** | 默认开。关掉后顶层可以直接调 `subagent`（不推荐，会绕过 cwd 注入）。 |
+
+解析顺序：**显式参数 > 默认模型 > 继承父会话**。
+
+⚠️ 注意：这个页面的设置只作用于 `work_assign`。DSH 自带的「Plugins → Subagent」页管的是 `subagent` 工具，本插件走底层 `ctx.subagents`，**两边的设置互不影响**。
+
 ## 手工兜底
 
 工具不可用时（比如插件没装），脚本仍然可以单独用：

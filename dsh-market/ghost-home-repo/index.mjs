@@ -4,8 +4,30 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import Schema from '@deepseek-ai/schemastery';
 
 export const name = 'ghost-home-repo';
+
+// 字段结构对齐 DSH 的 Subagent 设置：默认模型 + 允许模型列表。
+export const Config = Schema.object({
+  delegation: Schema.object({
+    enabled: Schema.boolean().default(true)
+      .description('关闭后 work_assign 不注入模型，子代理继承父会话模型'),
+    defaultModel: Schema.object({
+      provider: Schema.string().description('LLM provider id'),
+      model: Schema.string().description('模型 id'),
+      reasoningEffort: Schema.string().description('推理强度（可选）'),
+    }).description('执行层默认模型；留空则继承父会话'),
+    allowedModels: Schema.array(Schema.object({
+      provider: Schema.string().required(),
+      model: Schema.string().required(),
+    })).default([]).description('work_assign 允许的模型；留空表示不限制'),
+  }).description('子代理模型'),
+  guard: Schema.object({
+    blockDirectDelegation: Schema.boolean().default(true)
+      .description('拦截顶层直接调用 subagent / subagent_fork，强制走 work_assign'),
+  }).description('边界守卫'),
+});
 export const inject = ['skills', 'tools'];
 
 const execFileAsync = promisify(execFile);
@@ -187,7 +209,28 @@ function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout }
   ].join('\n');
 }
 
-function workAssignTool(ctx) {
+function resolveAgentOptions(args, delegation) {
+  if (delegation?.enabled === false) return undefined;
+  if (args.provider || args.model) {
+    if (!args.provider || !args.model) throw new Error('provider 与 model 必须同时给出');
+    const allowed = delegation?.allowedModels ?? [];
+    if (allowed.length > 0
+      && !allowed.some((m) => m.provider === args.provider && m.model === args.model)) {
+      const list = allowed.map((m) => `${m.provider}/${m.model}`).join('、');
+      throw new Error(`模型 ${args.provider}/${args.model} 不在允许列表内；可选：${list}`);
+    }
+    return { provider: args.provider, model: args.model };
+  }
+  const d = delegation?.defaultModel;
+  if (!d?.provider || !d?.model) return undefined;
+  return {
+    provider: d.provider,
+    model: d.model,
+    ...(d.reasoningEffort ? { reasoningEffort: d.reasoningEffort } : {}),
+  };
+}
+
+function workAssignTool(ctx, config) {
   return {
     name: 'work_assign',
     description: '把仓库 issue 派给一个子代理，子代理从该 issue 的隔离 worktree 启动（cwd 注入），而不是从 home repo 启动。自动建 worktree、拉 issue 原文内联进 prompt、立即返回子代理名字。派单前请先用 work_verify mode=snapshot 记基线。',
@@ -251,9 +294,7 @@ function workAssignTool(ctx) {
 
         const wanted = args.name ?? `impl-${issue}`;
         const name = NAME_RE.test(wanted) ? wanted : undefined;
-        const agentOptions = args.provider || args.model
-          ? { ...(args.provider ? { provider: args.provider } : {}), ...(args.model ? { model: args.model } : {}) }
-          : undefined;
+        const agentOptions = resolveAgentOptions(args, config?.delegation);
 
         const activation = await subagents.startActivation({
           provider: 'spawn',
@@ -275,13 +316,13 @@ function workAssignTool(ctx) {
   };
 }
 
-export function apply(ctx) {
+export function apply(ctx, config) {
   const warn = (msg) => { try { ctx.logger?.warn?.(msg); } catch { console.warn(msg); } };
   ctx.effect(() => ctx.tools.register(workVerifyTool()));
-  ctx.effect(() => ctx.tools.register(workAssignTool(ctx)));
+  ctx.effect(() => ctx.tools.register(workAssignTool(ctx, config)));
   // 顶层代理不许直接开子代理：必须走 work_assign（那里会注入 worktree cwd）。
   // 逃生阀：设 DSH_HOME_REPO_NO_GUARD=1 可在不卸载插件的情况下关掉这条拦截。
-  const guardEnabled = process.env.DSH_HOME_REPO_NO_GUARD !== '1';
+  const guardEnabled = (config?.guard?.blockDirectDelegation ?? true) && process.env.DSH_HOME_REPO_NO_GUARD !== '1';
   ctx.effect(() => ctx.tools.guard((execution) => {
     if (!guardEnabled) return undefined;
     if (execution.name !== 'subagent' && execution.name !== 'subagent_fork') return undefined;
