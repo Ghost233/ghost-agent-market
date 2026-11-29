@@ -76,7 +76,18 @@ work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>
 | **允许模型** | 显式传 `provider`/`model` 时的白名单；不在列表内直接报错并列出可选值 |
 | **模型选择开关** | 关掉后完全继承父会话 |
 
-解析顺序：**显式参数 > 页面默认模型 > 插件 Config > 继承父会话**。
+解析顺序：**显式参数 > 按 preset 的分层映射 > 页面默认模型 > 插件 Config 默认 > 继承父会话**。
+
+分层映射写在插件 Config 里，键是 preset id：
+
+```yaml
+delegation:
+  models:
+    implementer: { provider: magpie, model: codex/gpt-6.1-terra }
+    lead:        { provider: magpie, model: codex/gpt-6.2-sol }
+```
+
+`work_assign({ preset: "implementer" })` 命中 `implementer` 那一行；preset 不在表里就回落到页面默认模型。
 
 读取的是页面保存的 `subagent-model-selection` 命名空间（`ctx.settings.describe()`），所以**页面保存即刻生效，不需要重启**。
 

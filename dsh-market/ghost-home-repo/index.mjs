@@ -22,6 +22,11 @@ export const Config = Schema.object({
       provider: Schema.string().required(),
       model: Schema.string().required(),
     })).default([]).description('work_assign 允许的模型；留空表示不限制'),
+    models: Schema.dict(Schema.object({
+      provider: Schema.string().required(),
+      model: Schema.string().required(),
+      reasoningEffort: Schema.string(),
+    })).default({}).description('按 preset 分层指定模型，键为 preset id（如 implementer / lead）'),
   }).description('子代理模型'),
   guard: Schema.object({
     blockDirectDelegation: Schema.boolean().default(true)
@@ -239,8 +244,9 @@ function normalizeRoute(route) {
   return { provider, model, ...(typeof reasoningEffort === 'string' && reasoningEffort ? { reasoningEffort } : {}) };
 }
 
-function resolveAgentOptions(args, delegation, page) {
+function resolveAgentOptions(args, delegation, page, preset) {
   const pageActive = page !== undefined && page?.enabled !== false;
+  const layered = preset && delegation?.models ? normalizeRoute(delegation.models[preset]) : undefined;
   const pageDefaults = pageActive ? normalizeRoute(page?.defaultModel ?? page?.default) : undefined;
   const ownDefaults = delegation?.enabled === false ? undefined : normalizeRoute(delegation?.defaultModel);
   const pageAllowed = pageActive && Array.isArray(page?.allowedModels) ? page.allowedModels : [];
@@ -256,8 +262,8 @@ function resolveAgentOptions(args, delegation, page) {
     }
     return { provider: args.provider, model: args.model };
   }
-  // 页面默认模型优先，其次插件自身 Config，最后继承父会话。
-  return pageDefaults ?? ownDefaults ?? undefined;
+  // 分层映射（按 preset）优先于页面全局默认，其次插件 Config 默认，最后继承父会话。
+  return layered ?? pageDefaults ?? ownDefaults ?? undefined;
 }
 
 function workAssignTool(ctx, config) {
@@ -324,7 +330,7 @@ function workAssignTool(ctx, config) {
 
         const wanted = args.name ?? `impl-${issue}`;
         const name = NAME_RE.test(wanted) ? wanted : undefined;
-        const agentOptions = resolveAgentOptions(args, config?.delegation, readPageSelection(ctx));
+        const agentOptions = resolveAgentOptions(args, config?.delegation, readPageSelection(ctx), args.preset);
 
         const activation = await subagents.startActivation({
           provider: 'spawn',
