@@ -209,11 +209,46 @@ function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout }
   ].join('\n');
 }
 
-function resolveAgentOptions(args, delegation) {
-  if (delegation?.enabled === false) return undefined;
+// 读 DSH 自带 Subagent 设置页保存的 namespace：subagent-model-selection。
+// 结构：{ enabled, defaultModel: { provider, model, reasoningEffort? }, allowedModels: [{ provider, model }] }
+function readPageSelection(ctx) {
+  const settings = typeof ctx.get === 'function' ? ctx.get('settings') : undefined;
+  if (!settings?.describe) return undefined;
+  try {
+    // 命名空间可能是 subagent / subagent-model-selection / subagent-model-selection-settings
+    // （取决于 profile 里的 entry id），按前缀合并，后出现的字段覆盖先出现的。
+    let merged;
+    for (const d of settings.describe()) {
+      if (typeof d?.ns !== 'string' || !d.ns.startsWith('subagent')) continue;
+      const v = d.value;
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      merged = { ...(merged ?? {}), ...v };
+    }
+    return merged;
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizeRoute(route) {
+  if (!route || typeof route !== 'object') return undefined;
+  const provider = route.provider ?? route.providerId;
+  const model = route.model ?? route.modelId;
+  if (typeof provider !== 'string' || typeof model !== 'string') return undefined;
+  const reasoningEffort = route.reasoningEffort ?? route.reasoning_effort;
+  return { provider, model, ...(typeof reasoningEffort === 'string' && reasoningEffort ? { reasoningEffort } : {}) };
+}
+
+function resolveAgentOptions(args, delegation, page) {
+  const pageActive = page !== undefined && page?.enabled !== false;
+  const pageDefaults = pageActive ? normalizeRoute(page?.defaultModel ?? page?.default) : undefined;
+  const ownDefaults = delegation?.enabled === false ? undefined : normalizeRoute(delegation?.defaultModel);
+  const pageAllowed = pageActive && Array.isArray(page?.allowedModels) ? page.allowedModels : [];
+  const allowed = (pageAllowed.length > 0 ? pageAllowed : delegation?.allowedModels ?? [])
+    .map(normalizeRoute).filter(Boolean);
+
   if (args.provider || args.model) {
     if (!args.provider || !args.model) throw new Error('provider 与 model 必须同时给出');
-    const allowed = delegation?.allowedModels ?? [];
     if (allowed.length > 0
       && !allowed.some((m) => m.provider === args.provider && m.model === args.model)) {
       const list = allowed.map((m) => `${m.provider}/${m.model}`).join('、');
@@ -221,13 +256,8 @@ function resolveAgentOptions(args, delegation) {
     }
     return { provider: args.provider, model: args.model };
   }
-  const d = delegation?.defaultModel;
-  if (!d?.provider || !d?.model) return undefined;
-  return {
-    provider: d.provider,
-    model: d.model,
-    ...(d.reasoningEffort ? { reasoningEffort: d.reasoningEffort } : {}),
-  };
+  // 页面默认模型优先，其次插件自身 Config，最后继承父会话。
+  return pageDefaults ?? ownDefaults ?? undefined;
 }
 
 function workAssignTool(ctx, config) {
@@ -294,7 +324,7 @@ function workAssignTool(ctx, config) {
 
         const wanted = args.name ?? `impl-${issue}`;
         const name = NAME_RE.test(wanted) ? wanted : undefined;
-        const agentOptions = resolveAgentOptions(args, config?.delegation);
+        const agentOptions = resolveAgentOptions(args, config?.delegation, readPageSelection(ctx));
 
         const activation = await subagents.startActivation({
           provider: 'spawn',

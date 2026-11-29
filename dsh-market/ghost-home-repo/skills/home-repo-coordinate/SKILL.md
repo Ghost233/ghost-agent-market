@@ -66,20 +66,21 @@ work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>
 - 需求不对 → 改 issue 正文，重新 `work_assign`（旧子代理 `dispose` 或让它停）。
 - 超出范围 → 拆成新 issue，另派。
 
-## 配置（Plugins → Home Repo）
+## 配置（Plugins → Subagent）
 
-字段结构对齐 DSH 自带的 Subagent 设置页：默认模型 + 允许模型列表。
+模型不在本插件里配，用 DSH 自带的 **Plugins → Subagent** 页面：
 
-| 字段 | 作用 |
+| 字段 | 对 `work_assign` 的作用 |
 |---|---|
-| **子代理模型 → 默认模型** | `work_assign` 没显式指定时用它。留空则继承父会话模型。 |
-| **子代理模型 → 允许模型** | `work_assign` 显式传 `provider`/`model` 时的白名单。留空表示不限制。不在列表内会直接报错并列出可选值。 |
-| **子代理模型 → 启用** | 关掉后完全不注入模型，子代理一律继承父会话。 |
-| **边界守卫 → 拦截直调** | 默认开。关掉后顶层可以直接调 `subagent`（不推荐，会绕过 cwd 注入）。 |
+| **默认子代理模型** | 派单时用它；未设置则继承父会话模型 |
+| **允许模型** | 显式传 `provider`/`model` 时的白名单；不在列表内直接报错并列出可选值 |
+| **模型选择开关** | 关掉后完全继承父会话 |
 
-解析顺序：**显式参数 > 默认模型 > 继承父会话**。
+解析顺序：**显式参数 > 页面默认模型 > 插件 Config > 继承父会话**。
 
-⚠️ 注意：这个页面的设置只作用于 `work_assign`。DSH 自带的「Plugins → Subagent」页管的是 `subagent` 工具，本插件走底层 `ctx.subagents`，**两边的设置互不影响**。
+读取的是页面保存的 `subagent-model-selection` 命名空间（`ctx.settings.describe()`），所以**页面保存即刻生效，不需要重启**。
+
+> 为什么不另做一个页面：DSH 的 `dsh-settings` 虽然能按 Config schema 生成表单，但**自带的客户端都还没有实现这个渲染**（`autoGenerate` 只是声明，没有消费者）。自建页面必须写客户端插件，而这张表已经存在且带模型选择器、失效路由提示。复用它，配置改一次，本插件的派单和 DSH 自带的 `subagent` 工具都受益。
 
 ## 手工兜底
 
