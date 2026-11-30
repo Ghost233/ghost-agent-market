@@ -9,8 +9,9 @@ Home Repo 是一个协调仓库：里面放着多个独立仓库（不是 submod
 
 **这个 skill 的可靠性来自工具，不是来自措辞。** 能机械执行的都不写在这里。
 
-> 日常入口：只想说一句「把这批做完」时用 `home-repo-run`；issue 归属/规范有问题时用 `home-repo-issue-audit`。
-> 本 skill 讲的是底层协议，那两个是在它之上的操作层。
+> 日常入口：只想说一句「把这批做完」时用 `home-repo-run`；issue 归属/规范有问题时用 `home-repo-issue-audit`；
+> 要让第二层在自己的 worktree 里带小队做完整交付，用 `home-repo-spec-delivery`。
+> 本 skill 讲的是底层协议，其余三个是在它之上的操作层。
 
 ## 为什么不能直接开子代理
 
