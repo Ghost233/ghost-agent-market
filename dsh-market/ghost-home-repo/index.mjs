@@ -315,7 +315,7 @@ async function issueOwnershipHint(root, repo, issue) {
   }
 }
 
-function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout }) {
+function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout, instructions }) {
   return [
     `实现 ${repo} 的 issue #${issue}${title ? `：${title}` : ''}。`,
     '',
@@ -331,6 +331,9 @@ function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout }
     '',
     body || '（未取到正文，请用 gh issue view 查看）',
     '',
+    ...(typeof instructions === 'string' && instructions.trim()
+      ? ['执行纪律（调用方指定，优先级高于你自己的默认习惯）：', '', instructions.trim(), '']
+      : []),
     '边界：',
     '  只在这个 worktree 内写入。',
     '  需要主 checkout 或其他仓库的信息时只读；需要改动就报告 lead。',
@@ -383,6 +386,7 @@ function workAssignTool(ctx, config) {
         preset: { type: 'string', description: '子代理使用的 agent preset id；省略则继承父会话' },
         model: { type: 'string', description: '子代理模型 id；需要同时给 provider' },
         provider: { type: 'string', description: '子代理 LLM provider id' },
+        instructions: { type: 'string', description: '附加到派单 prompt 的执行纪律：TDD、证据要求、回报格式、禁止的 git 操作等。只写纪律，不要重复 issue 正文' },
       },
       required: ['repo', 'issue'],
       additionalProperties: false,
@@ -436,7 +440,7 @@ function workAssignTool(ctx, config) {
           return { ok: false, error: `${error?.message ?? error}${hint}` };
         }
         const { title, body } = fetched;
-        const prompt = buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout });
+        const prompt = buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout, instructions: args.instructions });
 
         const wanted = args.name ?? `impl-${issue}`;
         const name = NAME_RE.test(wanted) ? wanted : undefined;
@@ -663,4 +667,4 @@ export function apply(ctx, config) {
 }
 
 // 供冒烟测试直接断言内部规则；不参与运行时装配。
-export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, activationMode };
+export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, buildBrief, activationMode };

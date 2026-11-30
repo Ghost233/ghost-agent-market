@@ -49,11 +49,57 @@ node <skill目录>/../home-repo-issue-audit/scripts/audit-issues.mjs --root <hom
 依赖从哪来：issue body 里的「依赖 / blocked by / 前置」段落；没有就当无依赖。
 拿不准就把分波结果先给用户看一眼（一行一个波次），再动手。
 
+## 执行纪律（用户提到 spec-delivery / 持续跑 / 带约束时）
+
+`spec-delivery` 是 Matt 那套执行模式，它自己要求**根会话 + 团队任务板 + 共享 checkout**；
+本框架顶层直调 `subagent` 会被 guard 拒绝，两者不能平铺叠加。但它的三件内核可以直接搬过来：
+
+### 1. 并行
+
+已有。一波 3–4 个，`work_assign` 每个任务一个 worktree，互不干扰。
+
+### 2. 持续执行
+
+用户说「跑到底 / 不用每波问我」时：用 `todo_write` 把清单登记成 todo，一波结束→核验→
+自动派下一波，直到清单清空。**只在四种情况停下来找人**：
+
+- 体检有 ERROR（MISPLACED / MISSING）
+- `work_verify` 出 `CROSS`
+- 子代理报告需要跨仓库决策
+- 同一任务两轮返工仍未通过
+
+其余情况不打断用户，但每波结束要留一行进度（第几波/还差几个）。
+
+### 3. 约束提示词（派单时附纪律）
+
+`work_assign` 有 `instructions` 参数，会作为「执行纪律」整段插进派单 prompt。**只写纪律，
+不要重复 issue 正文**（正文由工具从 issue 原文内联）。标准模板：
+
+```
+work_assign({ repo, issue, slug, instructions: [
+  '按 TDD：先写失败测试，再实现，最后重构。',
+  '只写自己的 worktree；主 checkout 与其他仓库只读。',
+  '不要自行 git add/commit/切分支/合并——由 lead 统一操作。',
+  '完工回报四件事：workdir、改动文件清单、验收命令与真实退出码、未决问题。',
+  '拿不准的需求先问 lead，不要扩大范围。',
+].join('\n') })
+```
+
+仓库内部有完整 spec 时：把 spec 原文贴进 issue 正文（工具会原样内联），纪律用上面的模板，
+不要再单独调 `spec-delivery`。
+
+### 可选：审查波
+
+用户要「实现与审查分开」时，第一波完成后另派一个只读审查任务：同一 repo 新建 issue（或复用
+已建的审查 issue），`instructions` 写「只读审查：按 code-review 的 Standards 与 Spec 两轴看 diff，
+输出 P0/P1/P2，不要改代码」，`work_assign` 到独立 worktree。实现者不审自己。
+
 ## 第 3 步：每波执行
 
 ```
 work_verify({ mode: "snapshot", root: "<home>" })
-work_assign({ repo, issue, slug })        // 每个任务一次，name 用 impl-<repo>-<issue>
+work_assign({ repo, issue, slug, instructions })   // 每个任务一次；name 用 impl-<repo>-<issue>；
+                                                    // instructions 就是上一节的纪律，可省
 ```
 
 派完就等完成通知（`delivery: parent`），**不要轮询**。收到后立刻核验：

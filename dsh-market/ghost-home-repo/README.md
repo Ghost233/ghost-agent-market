@@ -93,7 +93,7 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 | 工具 | 作用 |
 |---|---|
 | `work_issue` | 把拆出来的任务落成**子仓库** issue，可选校验并追加「关联 Home Repo 总 issue #N」 |
-| `work_assign` | 建 worktree、抓 issue 原文、以 `cwd` 注入方式派单；issue 号不属于该子仓库时给出归属提示 |
+| `work_assign` | 建 worktree、抓 issue 原文、以 `cwd` 注入方式派单；可选 `instructions` 附执行纪律；issue 号不属于该子仓库时给出归属提示 |
 | `work_verify` | 记基线 / 核验边界；`worktrees` 数组可一次核验一波并行的全部 worktree |
 
 ### Lead Agent 协调模式

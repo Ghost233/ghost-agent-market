@@ -63,6 +63,9 @@ work_issue({ repo: "GhostCodexSentinel", title: "夜间只读摘要", body: "验
 work_assign({ repo: "ghost-agent-market", issue: 4, slug: "home-repo-isolation" })
 ```
 
+可选 `instructions`：把执行纪律（TDD、证据要求、回报格式、禁止的 git 操作）整段附进派单 prompt。
+只写纪律，不要重复 issue 正文——正文由工具从 issue 原文内联。
+
 它一次做完：
 
 - worktree 不存在就建（`worktrees/<repo>/<issue>-<slug>`，分支默认 `issue/<issue>-<slug>`）

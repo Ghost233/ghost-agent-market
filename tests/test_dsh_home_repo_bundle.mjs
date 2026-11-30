@@ -62,7 +62,7 @@ assert.ok(def.content.includes('步骤一'));
 assert.ok(!def.content.includes('---'));
 
 // ---------- Home Repo 模式提示（system prompt runtime context） ----------
-const { homeModeText, workVerifyTool, workIssueTool } = plugin.__internals;
+const { homeModeText, workVerifyTool, workIssueTool, buildBrief } = plugin.__internals;
 writeFileSync(join(root, '.dsh-home-repo'), '{"kind":"home-repo","version":1}\n');
 
 const coordAgent = { session: { header: { cwd: root, delegationDepth: 0 } } };
@@ -89,6 +89,19 @@ assert.equal(homeModeText(undefined, ON), '', '没有 agent 时返回空串');
 const tierText = homeModeText(coordAgent, { ...ON, tier2Provider: 'magpie', tier2Model: 'codex/gpt-6.2-sol' });
 assert.ok(tierText.includes('magpie/codex/gpt-6.2-sol'), '模式块带上第二层模型');
 assert.ok(tierText.includes('第三层（实际执行）: 继承父会话'), '留空层显示继承');
+
+// ---------- work_assign 的执行纪律注入 ----------
+const brief = buildBrief({
+  repo: 'GhostNexus', issue: 12, title: '标题', body: '正文内容',
+  worktree: '/wt', branch: 'issue/12-x', mainCheckout: '/main',
+  instructions: '按 TDD 先写失败测试。',
+});
+assert.ok(brief.includes('执行纪律（调用方指定'), 'instructions 注入派单 prompt');
+assert.ok(brief.includes('按 TDD 先写失败测试。'), '纪律原文保留');
+assert.ok(brief.indexOf('正文内容') < brief.indexOf('执行纪律'), '纪律排在 issue 正文之后');
+assert.ok(brief.indexOf('执行纪律') < brief.indexOf('边界：'), '纪律排在边界说明之前');
+const bare = buildBrief({ repo: 'r', issue: 1, title: 't', body: 'b', worktree: 'w', branch: 'br', mainCheckout: 'm' });
+assert.ok(!bare.includes('执行纪律'), '没给 instructions 时不插空小节');
 
 // ---------- work_issue：issue 归属机械化 ----------
 const issueTool = workIssueTool({});
