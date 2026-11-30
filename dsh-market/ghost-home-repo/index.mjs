@@ -29,7 +29,8 @@ export const inject = ['skills', 'tools'];
 
 const execFileAsync = promisify(execFile);
 // 宿主进程的 PATH 可能为空（例如 PTC 沙箱），用绝对 shell 路径并兜底 PATH。
-const SHELL = process.env.SHELL && process.env.SHELL.startsWith('/') ? process.env.SHELL : '/bin/bash';
+// 这些脚本是 bash 脚本；不能跟着用户的 $SHELL 走（zsh 下数组下标从 1 开始，会报 parameter not set）。
+const SHELL = '/bin/bash';
 const SCRIPT_ENV = { ...process.env, PATH: process.env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin' };
 const VERIFY_SCRIPT = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/verify-boundaries.sh', import.meta.url));
 
@@ -323,7 +324,8 @@ function workAssignTool(ctx, config) {
 
         const wanted = args.name ?? `impl-${issue}`;
         const name = NAME_RE.test(wanted) ? wanted : undefined;
-        const callerDepth = parent?.options?.subagentDepth ?? 0;
+        // 深度以持久化的 session header 为准；agent.options 不一定带 subagentDepth。
+        const callerDepth = parent?.session?.header?.delegationDepth ?? parent?.options?.subagentDepth ?? 0;
         const childDepth = callerDepth + 1;
         const mode = activationMode(config);
         const active = mode === 'always' || (mode === 'auto' && findHomeRoot(root) !== undefined);
