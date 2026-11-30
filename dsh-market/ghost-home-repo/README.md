@@ -36,7 +36,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 在 DSH profile 的 `package.json` 中加入依赖（指向 GitHub release 资产）：
 
 ```json
-"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.2.5/dsh-ghost-home-repo-0.2.5.tgz"
+"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.2.6/dsh-ghost-home-repo-0.2.6.tgz"
 ```
 
 并把 `"dsh-ghost-home-repo"` 加入 `dsh.profile.bundles`，然后 `pnpm install` 并重启 DSH。
@@ -79,6 +79,9 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 - 协调者（顶层，delegationDepth 0）：issue 归属规则、work_assign 纪律、并发槽位、
   当前绑定的第二层/第三层模型
 - 执行者（子代理）：自己的 worktree、主 checkout 只读、跨仓库需求找 lead
+
+默认**关闭**：在「插件 → Home Repo 分层模型」里勾选「模式提示」才注入；不勾选时模型不会
+被告知自己在框架里（拦截与分层绑定照常生效）。
 
 文本按 agent 的 cwd 与持久化的 `delegationDepth` 实时生成，所以普通会话不会被污染，
 子代理也不会把「自己在 home repo 里」误解成「可以写任何仓库」。

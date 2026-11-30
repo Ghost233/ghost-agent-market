@@ -24,6 +24,8 @@ export const Config = Schema.object({
     .description('锁定分层：开启后拒绝调用方指定 provider/model，子代理不能自选'),
   guardBlockDirectDelegation: Schema.boolean().default(true).volatile()
     .description('拦截顶层直接调用 subagent / subagent_fork，强制走 work_assign'),
+  announceMode: Schema.boolean().default(false).volatile()
+    .description('把「当前处于 Home Repo 模式」写进每个 agent 的 system prompt；默认关闭，需在设置页手动开启'),
 });
 export const inject = ['skills', 'tools'];
 
@@ -85,7 +87,9 @@ function tierSummary(config) {
 
 /** 生成 Home Repo 模式的说明文本；不在框架内返回空串（不污染普通会话）。 */
 function homeModeText(agent, config) {
-  if (!agent || activationMode(config) === 'never') return '';
+  // 默认不注入：只有用户在设置页明确开启「模式提示」时才写进 system prompt。
+  if (!agent || cfgValue(config?.announceMode) !== true) return '';
+  if (activationMode(config) === 'never') return '';
   const cwd = agentCwd(agent);
   const root = findHomeRoot(cwd) ?? (activationMode(config) === 'always' ? cwd : undefined);
   if (!root) return '';

@@ -62,22 +62,27 @@ const { homeModeText, workVerifyTool, workIssueTool } = plugin.__internals;
 writeFileSync(join(root, '.dsh-home-repo'), '{"kind":"home-repo","version":1}\n');
 
 const coordAgent = { session: { header: { cwd: root, delegationDepth: 0 } } };
-const coordText = homeModeText(coordAgent, {});
+const ON = { announceMode: true };
+// 默认关闭：必须被明确开启才注入
+assert.equal(homeModeText(coordAgent, {}), '', '默认不注入模式提示');
+assert.equal(homeModeText(coordAgent, { announceMode: false }), '', '显式关闭也不注入');
+assert.equal(homeModeText(coordAgent, { announceMode: 'true' }), '', '非布尔真值不算开启');
+const coordText = homeModeText(coordAgent, ON);
 assert.ok(coordText.includes('Home Repo 模式：协调者'), '协调者能看到模式块');
 assert.ok(coordText.includes('work_issue'), '模式块讲清 issue 归属');
 assert.ok(coordText.includes('.dsh-home-repo'), '模式块点名标记文件');
 
 const execAgent = { session: { header: { cwd: join(root, 'worktrees', 'repoX', '1-a'), delegationDepth: 2 } } };
-const execText = homeModeText(execAgent, {});
+const execText = homeModeText(execAgent, ON);
 assert.ok(execText.includes('第 3 层执行者'), '层号按持久化的 delegationDepth 推导');
 assert.ok(execText.includes('只在自己的 worktree 内写入'), '执行者能看到写入边界');
 
 // 框架外不注入：普通会话不能被污染
-assert.equal(homeModeText({ session: { header: { cwd: tmpdir(), delegationDepth: 0 } } }, {}), '', '框架外不注入');
-assert.equal(homeModeText(undefined, {}), '', '没有 agent 时返回空串');
+assert.equal(homeModeText({ session: { header: { cwd: tmpdir(), delegationDepth: 0 } } }, ON), '', '框架外不注入');
+assert.equal(homeModeText(undefined, ON), '', '没有 agent 时返回空串');
 
 // 分层模型写进提示，留空的层显示「继承父会话」
-const tierText = homeModeText(coordAgent, { tier2Provider: 'magpie', tier2Model: 'codex/gpt-6.2-sol' });
+const tierText = homeModeText(coordAgent, { ...ON, tier2Provider: 'magpie', tier2Model: 'codex/gpt-6.2-sol' });
 assert.ok(tierText.includes('magpie/codex/gpt-6.2-sol'), '模式块带上第二层模型');
 assert.ok(tierText.includes('第三层（实际执行）: 继承父会话'), '留空层显示继承');
 
@@ -123,9 +128,25 @@ plugin.apply({
 assert.ok(registered, 'apply() 注册了 systemPrompt runtime context');
 assert.equal(registered.name, 'ghost-home-repo:mode', 'context 名字稳定（重复注册会冲突）');
 assert.equal(typeof registered.text, 'function', '文本按 agent 动态生成');
-assert.ok(registered.text({ agent: coordAgent }).includes('协调者'), '协调者拿到模式块');
-assert.ok(registered.text({ agent: execAgent }).includes('第 3 层执行者'), '子代理拿到执行者块');
-assert.equal(registered.text({ agent: { session: { header: { cwd: tmpdir() } } } }), '', '框架外为空串');
+assert.equal(registered.text({ agent: coordAgent }), '', '注册了但未开启时文本为空');
+
+// 明确开启后才真正注入
+let announced;
+plugin.apply({
+  skills: { registerProvider() {} },
+  tools: { register() {} },
+  inject(services, install) {
+    if (!services.includes('systemPrompt')) return;
+    install({
+      effect: (fn) => fn(),
+      systemPrompt: { context: (contribution) => { announced = contribution; return () => {}; } },
+    });
+  },
+}, ON);
+assert.ok(announced, '开启后仍注册同一个 context');
+assert.ok(announced.text({ agent: coordAgent }).includes('协调者'), '开启后协调者拿到模式块');
+assert.ok(announced.text({ agent: execAgent }).includes('第 3 层执行者'), '开启后子代理拿到执行者块');
+assert.equal(announced.text({ agent: { session: { header: { cwd: tmpdir() } } } }), '', '框架外仍为空串');
 
 const verify = workVerifyTool();
 let report = await verify.execute({ mode: 'snapshot', root }, shellExec);
