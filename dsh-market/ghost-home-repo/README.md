@@ -12,7 +12,9 @@ Home Repo 是一个统一的 git 仓库，用于：
 ## 包含的 Skills
 
 - **home-repo-init**：初始化当前目录为 Home Repo
-- **home-repo-coordinate**：协调跨仓库 feature 的开发
+- **home-repo-coordinate**：协调协议本身（worktree 隔离、work_assign 派单、work_verify 核验）
+- **home-repo-run**：日常入口。一句「把这批做完」，自动体检 → 分波 → 派单 → 核验 → 汇报
+- **home-repo-issue-audit**：issue 规范与体检。归属/总 issue 引用/验收标准，带 `scripts/audit-issues.mjs`
 
 ## 子仓库 Skill 发现
 

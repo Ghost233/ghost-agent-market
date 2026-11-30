@@ -2,6 +2,7 @@
 // 由 .github/workflows/release-dsh-home-repo.yml 在 validate 阶段执行。
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -46,6 +47,9 @@ assert.ok(names.includes('ghost-codexsentinel-lint'), '特殊字符目录名归�
 assert.ok(!names.some((n) => n.includes('worktrees') || n.endsWith('-x')), '排除 worktrees/node_modules/隐藏目录');
 // 内置 skill 保留
 assert.ok(names.includes('home-repo-init') && names.includes('home-repo-coordinate'), '内置 skill 保留');
+assert.ok(names.includes('home-repo-run'), '日常入口 skill 注册');
+assert.ok(names.includes('home-repo-issue-audit'), 'issue 体检 skill 注册');
+assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 4, 'catalog 与 skills 目录一致（4 个内置 skill）');
 // 描述带仓库标签，rank 区分 .dsh/.agents
 const nexus = list.find((c) => c.name === 'ghostnexus-deploy-release');
 assert.equal(nexus.description, '[GhostNexus] 发布 Nexus 到生产环境');
@@ -167,7 +171,40 @@ assert.equal(report.ok, true, '多 worktree 核验不再误判: ' + report.repor
 assert.ok(!report.report.includes('CROSS'), '没有越界项');
 assert.equal((report.report.match(/\[EXPECT\]/g) ?? []).length, 2, '两个 worktree 都是 EXPECT');
 
-console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree 全部断言通过（' + names.length + ' 个 catalog 条目）');
+// ---------- issue 体检脚本（离线 inventory 模式） ----------
+const auditScript = fileURLToPath(new URL('../dsh-market/ghost-home-repo/skills/home-repo-issue-audit/scripts/audit-issues.mjs', import.meta.url));
+writeFileSync(join(root, 'inventory.json'), JSON.stringify({
+  homeSlug: 'Ghost233/Ghost233HomeRepo',
+  repos: { GhostNexus: 'Ghost233/GhostNexus' },
+  issues: {
+    GhostNexus: {
+      '12': { title: 'VPN 抖动', body: '关联 Home Repo 总 issue #9\n\n## 验收\n- 重连 < 2s' },
+      '14': { title: '缺规范', body: '随便写点' },
+    },
+  },
+  homeIssues: { '9': { title: '总 issue' }, '13': { title: '建错地方的总 issue' } },
+}));
+
+const runAudit = (spec) => {
+  try {
+    const stdout = execFileSync(process.execPath, [auditScript, '--issues', spec, '--inventory', join(root, 'inventory.json')], { encoding: 'utf8' });
+    return { code: 0, stdout };
+  } catch (error) {
+    return { code: error.status, stdout: String(error.stdout ?? '') };
+  }
+};
+
+const clean = runAudit('GhostNexus#12');
+assert.equal(clean.code, 0, '规范 issue 体检通过: ' + clean.stdout);
+assert.ok(clean.stdout.includes('OK'), '规范 issue 判 OK');
+
+const dirty = runAudit('GhostNexus#13,GhostNexus#99,GhostNexus#14');
+assert.equal(dirty.code, 1, '有错误时退出码为 1');
+assert.ok(dirty.stdout.includes('MISPLACED'), '建在 Home Repo 的号判 MISPLACED');
+assert.ok(dirty.stdout.includes('MISSING'), '两边都没有的号判 MISSING');
+assert.ok(dirty.stdout.includes('NO-ACCEPT'), '缺验收标准判 NO-ACCEPT');
+
+console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 
 // 显式关闭 watcher 并退出：Linux 上 fs.watch 递归监听可用且可能拖住事件循环，
 // 冒烟测试断言完成后直接退出，不依赖 unref 语义。
