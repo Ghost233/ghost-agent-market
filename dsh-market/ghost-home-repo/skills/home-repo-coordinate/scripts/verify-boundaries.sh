@@ -27,6 +27,14 @@ if [ -z "$ROOT" ]; then
   ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "不在 git 仓库内，请用 --root" >&2; exit 2; }
 fi
 [ -d "$ROOT" ] || { echo "home repo 不存在: $ROOT" >&2; exit 2; }
+# 统一成真实路径：`git worktree list --porcelain` 报的是解析后的路径（macOS 上 /var → /private/var），
+# 而 --expect 是调用方原样传进来的，不归一化就会「明明对得上却判成越界」。
+ROOT="$(cd "$ROOT" && pwd -P)"
+if [ ${#EXPECT[@]} -gt 0 ]; then
+  for i in "${!EXPECT[@]}"; do
+    EXPECT[$i]="$(cd "${EXPECT[$i]}" 2>/dev/null && pwd -P || printf '%s' "${EXPECT[$i]}")"
+  done
+fi
 CTX="$ROOT/worktrees/_ctx"
 mkdir -p "$CTX" 2>/dev/null
 [ -n "$OUT" ] || OUT=""

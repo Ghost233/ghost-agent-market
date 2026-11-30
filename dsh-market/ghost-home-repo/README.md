@@ -36,7 +36,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 在 DSH profile 的 `package.json` 中加入依赖（指向 GitHub release 资产）：
 
 ```json
-"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.1.1/dsh-ghost-home-repo-0.1.1.tgz"
+"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.2.5/dsh-ghost-home-repo-0.2.5.tgz"
 ```
 
 并把 `"dsh-ghost-home-repo"` 加入 `dsh.profile.bundles`，然后 `pnpm install` 并重启 DSH。
@@ -70,6 +70,27 @@ Home Repo 是一个统一的 git 仓库，用于：
 
 ## 核心概念
 
+### 模式提示（system prompt）
+
+会话工作目录落在带 `.dsh-home-repo` 标记的目录内时，插件往每个 agent 的
+system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 模式里、你是第几层、
+边界是什么」：
+
+- 协调者（顶层，delegationDepth 0）：issue 归属规则、work_assign 纪律、并发槽位、
+  当前绑定的第二层/第三层模型
+- 执行者（子代理）：自己的 worktree、主 checkout 只读、跨仓库需求找 lead
+
+文本按 agent 的 cwd 与持久化的 `delegationDepth` 实时生成，所以普通会话不会被污染，
+子代理也不会把「自己在 home repo 里」误解成「可以写任何仓库」。
+
+### 工具
+
+| 工具 | 作用 |
+|---|---|
+| `work_issue` | 把拆出来的任务落成**子仓库** issue，可选校验并追加「关联 Home Repo 总 issue #N」 |
+| `work_assign` | 建 worktree、抓 issue 原文、以 `cwd` 注入方式派单；issue 号不属于该子仓库时给出归属提示 |
+| `work_verify` | 记基线 / 核验边界；`worktrees` 数组可一次核验一波并行的全部 worktree |
+
 ### Lead Agent 协调模式
 
 - Lead agent 在 Home Repo 里运行，负责协调
@@ -80,8 +101,9 @@ Home Repo 是一个统一的 git 仓库，用于：
 ### Worktree 隔离
 
 - 每个 feature 在独立的 worktree 里开发
-- 子代理只在自己的 worktree 里工作
-- 通过 prompt 约定和上下文预提供，避免子代理跑偏
+- `work_assign` 用 `startActivation({ cwd })` 让子代理**真的从 worktree 启动**
+- `work_verify` 对照派单前记的基线，把不在预期范围内的改动标成 `CROSS`
+- 边界靠核验兜底，不靠措辞
 
 ## 文档
 
