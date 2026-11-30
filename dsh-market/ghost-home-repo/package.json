@@ -1,11 +1,19 @@
 {
   "name": "dsh-ghost-home-repo",
-  "version": "0.1.1",
+  "version": "0.2.4",
   "description": "Home Repo 跨仓库协作 skill：初始化、协调、同步。",
   "type": "module",
   "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.20.0-alpha.2"
+  },
   "files": [
     "index.mjs",
+    "client.js",
     "cordis.patch.yml",
     "catalog.json",
     "skills",
@@ -29,6 +37,11 @@
   "dsh": {
     "bundle": {
       "patch": "cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-plugin-manager"]
     }
   }
 }

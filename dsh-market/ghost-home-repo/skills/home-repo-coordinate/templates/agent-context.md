@@ -1,14 +1,19 @@
-# 当前任务上下文
+# <repo>#<issue> — <issue 标题>
 
-**这个文件属于 {REPO_NAME} 的 Issue #{ISSUE_NUMBER} 任务。**
-**如果你不是被分派到这个任务的 agent，请忽略这个文件。**
+- repo: <repo>
+- issue: <issue>
+- branch: <branch>
+- worktree: <worktree 绝对路径>
+- main checkout（禁止写入）: <主 checkout 绝对路径>
+- created: <创建时间>
+
+## issue 正文
+
+<gh issue view 的原文>
 
 ---
 
-- issue: {REPO_NAME}#{ISSUE_NUMBER}
-- 总规格: {HOME_REPO}#{TOTAL_ISSUE_NUMBER}
-- branch: {BRANCH_NAME}
-- worktree: {WORKTREE_PATH}
-- created: {DATE}
-- 职责: {SCOPE}
-- 边界: {BOUNDARIES}
+这个文件由 `scripts/new-worktree.sh` 生成，写在 `worktrees/_ctx/` 下，**不在 worktree 里**。
+
+用途：给人看的任务卡，以及在 prompt 压缩后重建上下文。
+子代理不需要读它——同样的内容已经内联在派单 prompt 里了。

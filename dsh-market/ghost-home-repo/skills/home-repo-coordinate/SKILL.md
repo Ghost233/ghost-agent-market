@@ -1,119 +1,131 @@
 ---
 name: home-repo-coordinate
-description: 协调跨仓库 feature：创建 worktree、启动子代理、同步进度。
+description: 协调跨仓库 feature：为每个仓库 issue 建隔离 worktree、把派单交给 work_assign（cwd 注入）、完工后用 work_verify 核验边界。
 ---
 
 # Home Repo 跨仓库协调
 
-这个 skill 协调跨仓库 feature 的开发，使用 DSH 原生子代理实现并行开发。
+Home Repo 是一个协调仓库：里面放着多个独立仓库（不是 submodule），各自有完整的 git 历史。跨仓库 feature 由一个 lead agent 统筹，每个实现任务交给一个子代理。
 
-## 前置条件
+**这个 skill 的可靠性来自两个工具，不是来自措辞。** 能机械执行的都不写在这里。
 
-- 当前目录是 Home Repo（已用 `home-repo-init` 初始化）
-- 已经在 Home Repo 创建了总 issue
-- 已经拆任务到各仓库，创建了仓库 issue（引用总 issue）
+## 为什么不能直接开子代理
 
-## 核心原则
+DSH 的子代理**继承父会话的工作目录和权限范围**。lead 在 home repo 里跑，子代理也在 home repo 里跑，沙箱根是整个 home repo —— 它能写任何一个仓库。
 
-**方案 B：Lead Agent 协调模式**
+所以本插件做了两件事：
 
-- Lead agent 在 Home Repo 里运行，负责协调
-- 每个子代理只负责一个仓库的一个 issue
-- 子代理之间不直接通信，所有跨仓库协调通过 lead agent
-- 子代理的 prompt 里预先提供所有需要的上下文
+1. `work_assign` 通过 `ctx.subagents` 的 `startActivation({ cwd })` 把子代理**真正启动到 worktree 里**；
+2. 一条 guard：**顶层会话直接调 `subagent` / `subagent_fork` 会被拒绝**，必须走 `work_assign`。
 
-## 流程
+注意 cwd 只改「起点」，不改「边界」。写不到别处这件事，靠下面的核验兜底。
 
-### 1. 读取总规格
+## 标准流程
+
+### 1. 记基线（派单前）
+
+```
+work_verify({ mode: "snapshot", root: "<home repo 绝对路径>" })
+```
+
+记录此刻所有工作区的 git status。**不记基线，事后的核验就没有意义**——这些仓库平时就是脏的。
+
+### 2. 派单
+
+```
+work_assign({ repo: "ghost-agent-market", issue: 4, slug: "home-repo-isolation" })
+```
+
+它一次做完：
+
+- worktree 不存在就建（`worktrees/<repo>/<issue>-<slug>`，分支默认 `issue/<issue>-<slug>`）
+- 用 `gh issue view` 抓 issue **正文原文**，内联进 prompt
+- 写死三件事实：工作目录、分支、主 checkout 路径
+- `startActivation({ cwd: worktree, delivery: 'parent' })`，立即返回子代理名字
+
+**prompt 是生成的，不要手写。** 手写会把需求转述一遍，转述就是有损。
+
+### 3. 等
+
+子代理结束时你会收到一条完成通知（`delivery: 'parent'`）。中途要催或要问，用 `send_message({ agent: "<名字>" })`。
+
+### 4. 核验（收到通知后立刻做）
+
+```
+work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>" })
+```
+
+只报告**相对基线新增**的改动，并把不在预期范围内的标成 `CROSS`，退出码非零。
+
+- 出现 `CROSS` → 子代理写到了别的仓库。**先停下**，看 diff 决定保留还是回退，不要直接收尾。
+- 全是 `EXPECT` → 边界干净。
+
+### 5. 裁决
+
+- 实现不对 → `send_message` 给同一个子代理，附上审查意见；**不要新开一个**。
+- 需求不对 → 改 issue 正文，重新 `work_assign`（旧子代理 `dispose` 或让它停）。
+- 超出范围 → 拆成新 issue，另派。
+
+## 生效范围（重要）
+
+这套机制**只在这套 Home Repo 框架里生效**，普通会话不受任何限制。
+
+判定方式：从会话工作目录往上找 `.dsh-home-repo` 标记文件，找到才算进入框架。
+
+| `activation` | 行为 |
+|---|---|
+| `auto`（默认） | 只有含标记的目录（及其子目录，包括 worktrees）生效 |
+| `always` | 所有会话都生效 |
+| `never` | 关闭分层与拦截 |
+
+标记文件由 `home-repo-init` 自动创建；已有仓库手动建一个即可：
 
 ```bash
-gh issue view <issue-number> --repo <org>/<home-repo> --json body
+printf '{"kind":"home-repo","version":1}\n' > .dsh-home-repo
 ```
 
-### 2. 创建 worktree
+不在框架内时：`work_assign` 仍可用，但不做分层绑定、不做模型锁定；直接调 `subagent` 也不会被拦。
 
-对每个需要开发的仓库：
+## 配置（Plugins → Home Repo 分层模型）
+
+本插件自带设置页：**Plugins → Home Repo 分层模型**。
+
+| 字段 | 含义 |
+|---|---|
+| 第二层 provider / 模型 | 你派出去的第一个子代理（执行负责人）用哪个模型 |
+| 第三层 provider / 模型 | 第二层再往下派时，实际执行者用哪个模型 |
+| 锁定分层 | 开启后拒绝调用方指定 `provider`/`model`，子代理不能自选 |
+| 拦截直调 | 顶层直接调 `subagent` 时拒绝，强制走 `work_assign` |
+
+第一层（你自己聊天的会话）用你在会话里选的模型，插件不干预。
+
+留空的层继承父会话模型。填了就按层绑定，**保存即生效**，不用重启。
+
+## 手工兜底
+
+工具不可用时（比如插件没装），脚本仍然可以单独用：
 
 ```bash
-./scripts/create-worktree.sh <repo-path> <issue-number> <slug>
+# 建 worktree + 打印可粘贴 prompt
+bash scripts/new-worktree.sh <repo> <issue> <slug>
+
+# 核验
+bash scripts/verify-boundaries.sh snapshot --root <home>
+bash scripts/verify-boundaries.sh check --root <home> --expect <worktree>
 ```
 
-### 3. 准备子代理上下文
+## 边界纪律
 
-对每个子代理，准备：
-- worktree 路径
-- 仓库 issue 的详细需求
-- 总规格的关键部分
-- 项目规范（仓库的 AGENTS.md）
-- 需要的接口定义（如果跨仓库依赖）
-
-### 4. 启动子代理
-
-用 DSH 的 `subagent` 工具：
-
-```typescript
-await tools.subagent({
-  description: "<repo>: <task-summary>",
-  cwd: "<worktree-path>",
-  prompt: `按 templates/subagent-prompt.md 模板生成`
-});
-```
-
-### 5. 协调
-
-子代理运行期间：
-- 定期检查进度
-- 处理跨仓库的协调请求
-- 如果发现子代理跑偏，发送纠正消息
-
-### 6. 验证
-
-子代理完成后：
-- 检查它改的文件是否都在 worktree 里
-- 确认没有改其他仓库的文件
-
-### 7. 整合
-
-- 更新总 issue 的 task list
-- 合并各仓库的 PR
-
-## 子代理 Prompt 模板
-
-见 `templates/subagent-prompt.md`。
-
-关键规则：
-1. 只在指定 worktree 目录下工作
-2. 不要读其他仓库的文件
-3. 需要其他仓库信息时，在回复里告诉 lead agent
-4. 完成后报告改了哪些文件、做了什么
-
-## Worktree 上下文文件
-
-每个 worktree 里有 `.agent-context.md`，记录：
-- 当前任务的 issue
-- 总规格的链接
-- 分支名
-- 职责范围
-
-子代理启动时先读这个文件确认上下文。
+- 只写自己的 worktree；主 checkout 和其他仓库**只读**。
+- 每次 bash 调用带 `workdir`，文件用绝对路径——`cd` 不跨调用持久。
+- 需要别的仓库的信息，找 lead 要，不要自己去翻。
 
 ## 故障处理
 
-### 子代理跑偏了
+**子代理跑偏**：先跑 `work_verify` 确认范围，再 `send_message` 指出具体文件，要求它自己回退。不要替它改。
 
-发送纠正消息：
+**子代理要跨仓库信息**：lead 提供，或更新 issue 正文后重新派。
 
-```typescript
-await tools.send_message({
-  agent: "<subagent-name>",
-  message: "你改了其他仓库的文件，这超出了你的范围。请撤销这些改动，只改 <repo> 的文件。"
-});
-```
+**work_assign 报 `ACTIVATION_LIMIT_REACHED`**：并发槽位满了（默认 8，整棵树共享）。等一个结束，或先 `dispose` 掉不用的。
 
-### 子代理需要其他仓库的信息
-
-子代理会在回复里说明，lead agent 提供所需信息。
-
-### 跨仓库接口变更
-
-在总 issue 里讨论，更新总规格，然后通知所有相关子代理。
+**work_assign 报没有 `ctx.subagents`**：当前 profile 没装子代理能力，只能用「手工兜底」。
