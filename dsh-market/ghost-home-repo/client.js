@@ -126,8 +126,7 @@ window.__ModuleLoader__.load({
         }, children);
       };
 
-      return h('section', { style: { padding: '1rem 1.25rem' } },
-        h('h3', { style: { margin: '0 0 0.35rem', fontSize: '1rem' } }, 'Home Repo 分层模型'),
+      return h('section', { style: { padding: '0 0 1rem' } },
         h('p', { style: { margin: '0 0 0.9rem', fontSize: '0.82rem', opacity: 0.7, lineHeight: 1.5 } },
           '第一层用你会话里选的模型。这里只配第二层（执行负责人）和第三层（实际执行）。',
           '选“继承父会话”表示不绑定；绑定后子代理不能自己指定模型。'),
