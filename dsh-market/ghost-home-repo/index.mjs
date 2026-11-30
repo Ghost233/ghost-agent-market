@@ -339,7 +339,8 @@ function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout, 
     '  需要主 checkout 或其他仓库的信息时只读；需要改动就报告 lead。',
     `  每次 bash 调用都带 workdir=${worktree}，文件用绝对路径（cd 不跨调用持久）。`,
     '',
-    '完成后先写一行 workdir: <你实际的工作目录>，再写改动清单与验证结果。',
+    '结束时先写一行 workdir: <你实际的工作目录>，再写产物位置、改动清单、实际运行的验证命令及退出码。',
+    '没生成产物、验证没运行或失败就明确报告；不要把计划、工具调用文本或口头结论当成执行证据。',
   ].join('\n');
 }
 
@@ -350,7 +351,8 @@ function buildTaskBrief({ repo, task, worktree, branch, mainCheckout, shared, in
     `执行 ${repo} 的一个子任务（由上一层派单）。`,
     '',
     `你的工作目录: ${worktree}`,
-    shared ? '（与派单者共享同一个 worktree，见下方边界）' : `你的分支:     ${branch}`,
+    `你的分支:     ${branch}`,
+    ...(shared ? ['（与派单者共享同一个 worktree，见下方边界）'] : []),
     `主 checkout（只读，禁止写入）: ${mainCheckout}`,
     '',
     ...(shared ? [] : [
@@ -374,7 +376,8 @@ function buildTaskBrief({ repo, task, worktree, branch, mainCheckout, shared, in
     `  每次 bash 调用都带 workdir=${worktree}，文件用绝对路径（cd 不跨调用持久）。`,
     '  不要自行 git add/commit/切分支/合并，git 操作由派单者统一做。',
     '',
-    '完成后先写一行 workdir: <你实际的工作目录>，再写改动清单与验证结果。',
+    '结束时先写一行 workdir: <你实际的工作目录>，再写产物位置、改动清单、实际运行的验证命令及退出码。',
+    '没生成产物、验证没运行或失败就明确报告；不要把计划、工具调用文本或口头结论当成执行证据。',
   ].join('\n');
 }
 
@@ -431,7 +434,7 @@ function workAssignTool(ctx, config) {
         task: { type: 'string', description: '内联任务文本（不走 issue）。第二层把子任务派给第三层时用；与 issue 二选一' },
         shareWorktree: { type: 'boolean', description: 'true 时子代理共享调用方的 worktree（同一 checkout，靠文件归属分工），不新建 worktree；只能从 worktree 内调用' },
         slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
-        branch: { type: 'string', description: '分支名；省略时用 issue/<issue>-<slug>' },
+        branch: { type: 'string', description: '新建 worktree 使用的分支；共享时忽略这个参数，返回当前实际分支' },
         name: { type: 'string', description: '子代理名（小写字母数字连字符，≤32）；省略时自动生成' },
         root: { type: 'string', description: 'home repo 绝对路径；省略时用当前会话工作目录' },
         preset: { type: 'string', description: '子代理使用的 agent preset id；省略则继承父会话' },
@@ -450,13 +453,14 @@ function workAssignTool(ctx, config) {
           name: { type: 'string' },
           worktree: { type: 'string' },
           branch: { type: 'string' },
+          sharedWorktree: { type: 'boolean' },
           error: { type: 'string' },
         },
         required: ['ok'],
       },
       render(_args, value) {
         return [{ type: 'text', text: value.ok
-          ? `已派单给子代理 ${value.name}\nworktree: ${value.worktree}${value.branch ? `\nbranch: ${value.branch}` : '\n（共享调用方的 worktree，未新建分支）'}`
+          ? `已派单给子代理 ${value.name}\nworktree: ${value.worktree}\nbranch: ${value.branch}${value.sharedWorktree ? '\n（共享调用方的 worktree，未新建分支）' : ''}`
           : `派单失败: ${value.error}` }];
       },
     },
@@ -478,7 +482,7 @@ function workAssignTool(ctx, config) {
       if (share && !callerCwd) return { ok: false, error: 'shareWorktree 需要调用方有工作目录' };
       if (!issueId && !share && !args.slug) return { ok: false, error: '内联任务且不共享 worktree 时必须给 slug（它决定 worktree 目录名）' };
       const slug = args.slug ?? (issueId ? 'work' : 'subtask');
-      const branch = args.branch ?? (issueId ? `issue/${issueId}-${slug}` : `task/${slug}`);
+      const requestedBranch = args.branch ?? (issueId ? `issue/${issueId}-${slug}` : `task/${slug}`);
       const worktree = share
         ? callerCwd
         : (issueId ? `${root}/worktrees/${repo}/${issueId}-${slug}` : `${root}/worktrees/${repo}/${slug}`);
@@ -491,9 +495,18 @@ function workAssignTool(ctx, config) {
       try {
         if (!share && !existsSync(worktree)) {
           const newScript = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/new-worktree.sh', import.meta.url));
-          await execFileAsync(SHELL, [newScript, repo, issueId || '-', slug, branch, '--root', root], {
+          await execFileAsync(SHELL, [newScript, repo, issueId || '-', slug, requestedBranch, '--root', root], {
             env: SCRIPT_ENV, timeout: 180000, maxBuffer: 8 << 20,
           });
+        }
+        let branch = requestedBranch;
+        if (share) {
+          const { stdout } = await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+            cwd: worktree, env: SCRIPT_ENV, timeout: 5000, signal: exec.signal,
+          });
+          branch = stdout.trim();
+          if (!branch) return { ok: false, error: '无法确认共享 worktree 的 Git 分支' };
+          if (branch === 'HEAD') branch = 'HEAD (detached)';
         }
         let prompt;
         if (issueId) {
@@ -532,7 +545,7 @@ function workAssignTool(ctx, config) {
           ...(agentOptions ? { agentOptions } : {}),
           prompt: [{ type: 'text', text: prompt }],
         });
-        return { ok: true, name: activation.name, worktree, branch: share ? '' : branch };
+        return { ok: true, name: activation.name, worktree, branch, sharedWorktree: share };
       } catch (error) {
         return { ok: false, error: error?.message ?? String(error) };
       }

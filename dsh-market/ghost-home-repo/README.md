@@ -108,7 +108,8 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 
 - 每个 feature 在独立的 worktree 里开发
 - `work_assign` 用 `startActivation({ cwd })` 让子代理**真的从 worktree 启动**
-- `work_verify` 对照派单前记的基线，把不在预期范围内的改动标成 `CROSS`
+- `work_verify` 对照派单前记的基线，把不在预期范围内的改动标成 `CROSS`；不判定子任务是否完成
+- 第二层按 [home-repo-spec-delivery](skills/home-repo-spec-delivery/SKILL.md) 逐项核对产物与复跑结果；共享派单回执显示工作树实际分支，不创建新分支
 - 边界靠核验兜底，不靠措辞
 
 ## 文档

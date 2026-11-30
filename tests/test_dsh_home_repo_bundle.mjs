@@ -231,12 +231,16 @@ const assignTool = workAssignTool(
   { activation: 'always', tier2Provider: 'p2', tier2Model: 'm2', tier3Provider: 'p3', tier3Model: 'm3' },
 );
 const l2dir = join(root, 'worktrees', 'GhostNexus', '12-a');
-mkdirSync(l2dir, { recursive: true });
+execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-q', l2dir, '-b', 'issue/12-real']);
 const l2exec = { agent: { session: { header: { cwd: l2dir, delegationDepth: 1 } } } };
 
 let assigned = await assignTool.execute({ repo: 'GhostNexus', task: '写测试', shareWorktree: true, name: 'task-a', root }, l2exec);
 assert.equal(assigned.ok, true, '第二层能派内联任务: ' + JSON.stringify(assigned));
 assert.equal(activations[0].cwd, l2dir, '共享 worktree：cwd 等于调用方目录');
+assert.equal(assigned.branch, 'issue/12-real', '回执使用实际分支，而不是推导的 task/subtask');
+assert.ok(assignTool.output.render({}, assigned)[0].text.includes('branch: issue/12-real'));
+assert.ok(assignTool.output.render({}, assigned)[0].text.includes('未新建分支'));
+assert.ok(activations[0].prompt[0].text.includes('issue/12-real'), '派单正文也显示实际分支');
 assert.deepEqual(activations[0].agentOptions, { provider: 'p3', model: 'm3' }, '第二层的子代理走第三层模型');
 
 assigned = await assignTool.execute({ repo: 'GhostNexus', shareWorktree: true, root }, l2exec);
@@ -268,6 +272,20 @@ const realL2 = { session: { header: { cwd: root, delegationDepth: 1 } } };
 assigned = await wdTool.execute({ repo: 'GhostNexus', task: '写测试', shareWorktree: true, name: 'task-wd', root }, { agent: realL2 });
 assert.equal(assigned.ok, true, 'header.cwd 是根时仍认 workingDirectory 里的 worktree: ' + JSON.stringify(assigned));
 assert.equal(wdActivations[0].cwd, l2dir, '共享目录取 workingDirectory 的真实 worktree');
+assert.equal(assigned.branch, 'issue/12-real');
+const detachedDir = join(root, 'worktrees', 'GhostNexus', 'detached');
+execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-q', '--detach', detachedDir]);
+const detached = await assignTool.execute({ repo: 'GhostNexus', task: '只读审查', shareWorktree: true, root },
+  { agent: { session: { header: { cwd: detachedDir, delegationDepth: 1 } } } });
+assert.equal(detached.ok, true);
+assert.equal(detached.branch, 'HEAD (detached)', '无分支时要明确标识 detached HEAD');
+const invalidDir = join(root, 'worktrees', 'GhostNexus', 'not-a-checkout');
+mkdirSync(invalidDir, { recursive: true });
+const beforeInvalid = activations.length;
+const invalid = await assignTool.execute({ repo: 'GhostNexus', task: '不应启动', shareWorktree: true, root },
+  { agent: { session: { header: { cwd: invalidDir, delegationDepth: 1 } } } });
+assert.equal(invalid.ok, false);
+assert.equal(activations.length, beforeInvalid, '无法读取 Git 工作区状态时不派单');
 assert.deepEqual(wdActivations[0].agentOptions, { provider: 'p3', model: 'm3' }, '深度仍按 header 的 delegationDepth 走第三层');
 
 const wdRootExec = { agent: { session: { header: { cwd: root, delegationDepth: 0 } } } };
