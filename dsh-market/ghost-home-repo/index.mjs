@@ -301,7 +301,9 @@ function workAssignTool(ctx, config) {
       const parent = exec?.agent;
       if (!parent) return { ok: false, error: '没有调用方 agent' };
 
-      const root = args.root ?? parent?.session?.header?.cwd ?? process.cwd();
+      // 子代理的 cwd 是自己的 worktree，root 必须回到 Home Repo 根（靠标记文件往上找）。
+      const cwd = parent?.session?.header?.cwd;
+      const root = args.root ?? findHomeRoot(cwd) ?? cwd ?? process.cwd();
       const repo = args.repo;
       const issue = String(args.issue);
       const slug = args.slug ?? 'work';
