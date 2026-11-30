@@ -18,6 +18,8 @@ export const Config = Schema.object({
     .description('第三层（实际执行）的 LLM provider'),
   tier3Model: Schema.string().default('').volatile()
     .description('第三层模型 id，如 codex/gpt-6.1-terra；留空则继承父会话'),
+  activation: Schema.union(['auto', 'always', 'never']).default('auto').volatile()
+    .description('auto：只在含 .dsh-home-repo 标记的 Home Repo 内生效；always：所有会话；never：关闭'),
   lockModels: Schema.boolean().default(true).volatile()
     .description('锁定分层：开启后拒绝调用方指定 provider/model，子代理不能自选'),
   guardBlockDirectDelegation: Schema.boolean().default(true).volatile()
@@ -30,6 +32,30 @@ const execFileAsync = promisify(execFile);
 const SHELL = process.env.SHELL && process.env.SHELL.startsWith('/') ? process.env.SHELL : '/bin/bash';
 const SCRIPT_ENV = { ...process.env, PATH: process.env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin' };
 const VERIFY_SCRIPT = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/verify-boundaries.sh', import.meta.url));
+
+// Home Repo 模式的标记文件。只有存在它的目录（或其子目录）才启用分层与拦截，
+// 普通会话不受影响。
+const HOME_MARKER = '.dsh-home-repo';
+
+/** 从 cwd 往上找标记文件；找到返回那个目录，否则 undefined。 */
+function findHomeRoot(start) {
+  if (typeof start !== 'string' || !start) return undefined;
+  let dir = start;
+  for (let i = 0; i < 8; i++) {
+    try {
+      if (existsSync(join(dir, HOME_MARKER))) return dir;
+    } catch { /* noop */ }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
+}
+
+function activationMode(config) {
+  const mode = cfgValue(config?.activation);
+  return mode === 'always' || mode === 'never' ? mode : 'auto';
+}
 
 // ---------- work_verify：跨仓库改动边界核查 ----------
 // 不依赖任何 DSH 包：直接构造 ToolDefinition（name/description/parameters/output/execute）。
@@ -297,7 +323,11 @@ function workAssignTool(ctx, config) {
         const name = NAME_RE.test(wanted) ? wanted : undefined;
         const callerDepth = parent?.options?.subagentDepth ?? 0;
         const childDepth = callerDepth + 1;
-        const agentOptions = resolveAgentOptions(args, config, childDepth);
+        const mode = activationMode(config);
+        const active = mode === 'always' || (mode === 'auto' && findHomeRoot(root) !== undefined);
+        const agentOptions = active
+          ? resolveAgentOptions(args, config, childDepth)
+          : (args.provider && args.model ? { provider: args.provider, model: args.model } : undefined);
 
         const activation = await subagents.startActivation({
           provider: 'spawn',
@@ -330,11 +360,14 @@ export function apply(ctx, config) {
   ctx.inject(['settings'], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
   });
+  const activation = activationMode(config);
   ctx.effect(() => ctx.tools.guard((execution) => {
-    if (!guardEnabled) return undefined;
+    if (!guardEnabled || activation === 'never') return undefined;
     if (execution.name !== 'subagent' && execution.name !== 'subagent_fork') return undefined;
     const depth = execution.agent?.options?.subagentDepth ?? 0;
     if (depth > 0) return undefined;
+    // auto：只在这套 Home Repo 框架内生效，普通会话不受限制。
+    if (activation === 'auto' && !findHomeRoot(execution.agent?.session?.header?.cwd)) return undefined;
     return {
       reason: '顶层会话不直接开子代理。请改用 work_assign({ repo, issue, slug })，它会为这个 issue 建隔离 worktree 并把子代理的 cwd 指到那里；需要先记基线就调 work_verify({ mode: "snapshot" })。',
     };

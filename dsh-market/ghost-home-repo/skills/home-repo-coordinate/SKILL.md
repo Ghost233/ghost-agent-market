@@ -66,6 +66,26 @@ work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>
 - 需求不对 → 改 issue 正文，重新 `work_assign`（旧子代理 `dispose` 或让它停）。
 - 超出范围 → 拆成新 issue，另派。
 
+## 生效范围（重要）
+
+这套机制**只在这套 Home Repo 框架里生效**，普通会话不受任何限制。
+
+判定方式：从会话工作目录往上找 `.dsh-home-repo` 标记文件，找到才算进入框架。
+
+| `activation` | 行为 |
+|---|---|
+| `auto`（默认） | 只有含标记的目录（及其子目录，包括 worktrees）生效 |
+| `always` | 所有会话都生效 |
+| `never` | 关闭分层与拦截 |
+
+标记文件由 `home-repo-init` 自动创建；已有仓库手动建一个即可：
+
+```bash
+printf '{"kind":"home-repo","version":1}\n' > .dsh-home-repo
+```
+
+不在框架内时：`work_assign` 仍可用，但不做分层绑定、不做模型锁定；直接调 `subagent` 也不会被拦。
+
 ## 配置（Plugins → Home Repo 分层模型）
 
 本插件自带设置页：**Plugins → Home Repo 分层模型**。

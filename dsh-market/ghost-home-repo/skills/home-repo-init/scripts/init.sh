@@ -17,6 +17,16 @@ fi
 
 echo ""
 
+# 1.5 Home Repo 标记（插件据此启用分层模型与直调拦截）
+if [ ! -f .dsh-home-repo ]; then
+  printf '{"kind":"home-repo","version":1}\n' > .dsh-home-repo
+  echo "✓ 已写入 Home Repo 标记 .dsh-home-repo"
+else
+  echo "✓ Home Repo 标记已存在"
+fi
+
+echo ""
+
 # 2. 创建目录结构
 echo "创建目录结构..."
 mkdir -p scripts templates docs/standards
@@ -44,7 +54,7 @@ else
 
 1. 在本仓库讨论总设计，创建总 issue
 2. 拆任务到各仓库，创建仓库 issue（引用总 issue）
-3. 用 scripts/create-worktree.sh 创建 worktree
+3. 用 work_assign 派单，或 scripts/new-worktree.sh 建隔离 worktree
 4. 启动子代理，prompt 里包含完整上下文
 5. 子代理完成后，更新总 issue
 
@@ -88,59 +98,15 @@ fi
 
 echo ""
 
-# 5. 创建 create-worktree.sh
-echo "创建 scripts/create-worktree.sh..."
-  cat > scripts/create-worktree.sh << 'WTEOF'
-#!/bin/bash
-# create-worktree.sh <repo-path> <issue-number> <slug>
-# 例如: ./scripts/create-worktree.sh ../Ghost233Code/GhostNexus 45 vpn-reconnect
-
-set -e
-
-REPO_PATH=$1
-ISSUE=$2
-SLUG=$3
-
-if [ -z "$REPO_PATH" ] || [ -z "$ISSUE" ] || [ -z "$SLUG" ]; then
-  echo "用法: $0 <repo-path> <issue-number> <slug>"
-  echo "例如: $0 ../Ghost233Code/GhostNexus 45 vpn-reconnect"
-  exit 1
+# 5. 安装 worktree 脚本（从 home-repo-coordinate skill 复制）
+SKILL_SCRIPTS="$(cd "$(dirname "$0")" && pwd)/../home-repo-coordinate/scripts"
+if [ -d "$SKILL_SCRIPTS" ]; then
+  cp "$SKILL_SCRIPTS/new-worktree.sh" "$SKILL_SCRIPTS/verify-boundaries.sh" scripts/
+  chmod +x scripts/new-worktree.sh scripts/verify-boundaries.sh
+  echo "✓ worktree 脚本已安装（new-worktree.sh / verify-boundaries.sh）"
+else
+  echo "⚠ 未找到 $SKILL_SCRIPTS，跳过脚本安装"
 fi
-
-# 解析为绝对路径
-REPO_PATH="$(cd "$REPO_PATH" && pwd)"
-REPO_NAME=$(basename "$REPO_PATH")
-WORKTREE_BASE="${REPO_PATH}.worktrees"
-WORKTREE_DIR="${WORKTREE_BASE}/${ISSUE}-${SLUG}"
-
-# 创建 worktree 父目录
-mkdir -p "$WORKTREE_BASE"
-
-# 创建 worktree
-echo "创建 worktree: $WORKTREE_DIR"
-git -C "$REPO_PATH" worktree add "$WORKTREE_DIR" -b "fix/${ISSUE}-${SLUG}"
-
-# 写上下文文件
-cat > "$WORKTREE_DIR/.agent-context.md" << CTXEOF
-# 当前任务上下文
-
-**这个文件属于 ${REPO_NAME} 的 Issue #${ISSUE} 任务。**
-**如果你不是被分派到这个任务的 agent，请忽略这个文件。**
-
----
-
-- issue: ${REPO_NAME}#${ISSUE}
-- branch: fix/${ISSUE}-${SLUG}
-- worktree: ${WORKTREE_DIR}
-- created: $(date +%Y-%m-%d)
-CTXEOF
-
-echo "✓ Worktree 创建完成: $WORKTREE_DIR"
-echo "✓ 上下文文件已写入: $WORKTREE_DIR/.agent-context.md"
-WTEOF
-
-chmod +x scripts/create-worktree.sh
-echo "✓ create-worktree.sh 创建完成"
 
 echo ""
 echo "=== 初始化完成 ==="
