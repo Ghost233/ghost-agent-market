@@ -355,20 +355,27 @@ function workAssignTool(ctx, config) {
 
 export function apply(ctx, config) {
   const warn = (msg) => { try { ctx.logger?.warn?.(msg); } catch { console.warn(msg); } };
-  ctx.effect(() => ctx.tools.register(workVerifyTool()));
-  ctx.effect(() => ctx.tools.register(workAssignTool(ctx, config)));
+  // 只装了 skills 的最小宿主（例如冒烟测试）也要能加载：工具、guard、settings 都是可选接缝。
+  const onEffect = typeof ctx.effect === 'function' ? (fn) => ctx.effect(fn) : (fn) => { fn(); };
+  const hasTools = ctx.tools !== undefined;
+  if (hasTools) {
+    onEffect(() => ctx.tools.register(workVerifyTool()));
+    onEffect(() => ctx.tools.register(workAssignTool(ctx, config)));
+  }
   // 顶层代理不许直接开子代理：必须走 work_assign（那里会注入 worktree cwd）。
   // 逃生阀：设 DSH_HOME_REPO_NO_GUARD=1 可在不卸载插件的情况下关掉这条拦截。
   const guardEnabled = (cfgValue(config?.guardBlockDirectDelegation) ?? true) !== false && process.env.DSH_HOME_REPO_NO_GUARD !== '1';
   // 本插件自带设置页，关掉 schema 自动生成表单。
-  ctx.inject(['settings'], (child) => {
-    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
-  });
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['settings'], (child) => {
+      child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
+    });
+  }
   const activation = activationMode(config);
-  ctx.effect(() => ctx.tools.guard((execution) => {
+  if (hasTools && typeof ctx.tools.guard === 'function') onEffect(() => ctx.tools.guard((execution) => {
     if (!guardEnabled || activation === 'never') return undefined;
     if (execution.name !== 'subagent' && execution.name !== 'subagent_fork') return undefined;
-    const depth = execution.agent?.options?.subagentDepth ?? 0;
+    const depth = execution.agent?.session?.header?.delegationDepth ?? execution.agent?.options?.subagentDepth ?? 0;
     if (depth > 0) return undefined;
     // auto：只在这套 Home Repo 框架内生效，普通会话不受限制。
     if (activation === 'auto' && !findHomeRoot(execution.agent?.session?.header?.cwd)) return undefined;
