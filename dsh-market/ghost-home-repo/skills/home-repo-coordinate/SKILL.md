@@ -66,43 +66,20 @@ work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>
 - 需求不对 → 改 issue 正文，重新 `work_assign`（旧子代理 `dispose` 或让它停）。
 - 超出范围 → 拆成新 issue，另派。
 
-## 配置（Plugins → Subagent）
+## 配置（Plugins → Home Repo 分层模型）
 
-模型不在本插件里配，用 DSH 自带的 **Plugins → Subagent** 页面：
+本插件自带设置页：**Plugins → Home Repo 分层模型**。
 
-| 字段 | 对 `work_assign` 的作用 |
+| 字段 | 含义 |
 |---|---|
-| **默认子代理模型** | 派单时用它；未设置则继承父会话模型 |
-| **允许模型** | 显式传 `provider`/`model` 时的白名单；不在列表内直接报错并列出可选值 |
-| **模型选择开关** | 关掉后完全继承父会话 |
+| 第二层 provider / 模型 | 你派出去的第一个子代理（执行负责人）用哪个模型 |
+| 第三层 provider / 模型 | 第二层再往下派时，实际执行者用哪个模型 |
+| 锁定分层 | 开启后拒绝调用方指定 `provider`/`model`，子代理不能自选 |
+| 拦截直调 | 顶层直接调 `subagent` 时拒绝，强制走 `work_assign` |
 
-解析顺序：**显式参数 > 按 preset 的分层映射 > 页面默认模型 > 插件 Config 默认 > 继承父会话**。
+第一层（你自己聊天的会话）用你在会话里选的模型，插件不干预。
 
-分层绑定写在插件 Config 的 `delegation.tiers` 里，**键是子代理深度**，不是 preset：
-
-```yaml
-delegation:
-  tiers:
-    "1": { provider: magpie, model: codex/gpt-6.2-sol }    # 第二层：执行负责人
-    "2": { provider: magpie, model: codex/gpt-6.1-terra }  # 第三层：实际执行
-```
-
-**配了 tiers 就锁死**：调用方传 `provider`/`model` 会直接报错，模型不能自选。
-
-另一张表按 preset id 绑定（可选）：
-
-```yaml
-delegation:
-  models:
-    implementer: { provider: magpie, model: codex/gpt-6.1-terra }
-    lead:        { provider: magpie, model: codex/gpt-6.2-sol }
-```
-
-`work_assign({ preset: "implementer" })` 命中 `implementer` 那一行；preset 不在表里就回落到页面默认模型。
-
-读取的是页面保存的 `subagent-model-selection` 命名空间（`ctx.settings.describe()`），所以**页面保存即刻生效，不需要重启**。
-
-> 为什么不另做一个页面：DSH 的 `dsh-settings` 虽然能按 Config schema 生成表单，但**自带的客户端都还没有实现这个渲染**（`autoGenerate` 只是声明，没有消费者）。自建页面必须写客户端插件，而这张表已经存在且带模型选择器、失效路由提示。复用它，配置改一次，本插件的派单和 DSH 自带的 `subagent` 工具都受益。
+留空的层继承父会话模型。填了就按层绑定，**保存即生效**，不用重启。
 
 ## 手工兜底
 

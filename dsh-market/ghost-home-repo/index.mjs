@@ -10,33 +10,18 @@ export const name = 'ghost-home-repo';
 
 // 字段结构对齐 DSH 的 Subagent 设置：默认模型 + 允许模型列表。
 export const Config = Schema.object({
-  delegation: Schema.object({
-    enabled: Schema.boolean().default(true)
-      .description('关闭后 work_assign 不注入模型，子代理继承父会话模型'),
-    defaultModel: Schema.object({
-      provider: Schema.string().description('LLM provider id'),
-      model: Schema.string().description('模型 id'),
-      reasoningEffort: Schema.string().description('推理强度（可选）'),
-    }).description('执行层默认模型；留空则继承父会话'),
-    allowedModels: Schema.array(Schema.object({
-      provider: Schema.string().required(),
-      model: Schema.string().required(),
-    })).default([]).description('work_assign 允许的模型；留空表示不限制'),
-    tiers: Schema.dict(Schema.object({
-      provider: Schema.string().required(),
-      model: Schema.string().required(),
-      reasoningEffort: Schema.string(),
-    })).default({}).description('按层绑定模型：键是子代理深度（1 = 第二层执行负责人，2 = 第三层实际执行）。配了这里就锁死，模型不能自选'),
-    models: Schema.dict(Schema.object({
-      provider: Schema.string().required(),
-      model: Schema.string().required(),
-      reasoningEffort: Schema.string(),
-    })).default({}).description('按 preset 绑定模型，键为 preset id（如 implementer / lead）'),
-  }).description('子代理模型'),
-  guard: Schema.object({
-    blockDirectDelegation: Schema.boolean().default(true)
-      .description('拦截顶层直接调用 subagent / subagent_fork，强制走 work_assign'),
-  }).description('边界守卫'),
+  tier2Provider: Schema.string().default('').volatile()
+    .description('第二层（执行负责人）的 LLM provider，如 magpie'),
+  tier2Model: Schema.string().default('').volatile()
+    .description('第二层模型 id，如 codex/gpt-6.2-sol；留空则继承父会话'),
+  tier3Provider: Schema.string().default('').volatile()
+    .description('第三层（实际执行）的 LLM provider'),
+  tier3Model: Schema.string().default('').volatile()
+    .description('第三层模型 id，如 codex/gpt-6.1-terra；留空则继承父会话'),
+  lockModels: Schema.boolean().default(true).volatile()
+    .description('锁定分层：开启后拒绝调用方指定 provider/model，子代理不能自选'),
+  guardBlockDirectDelegation: Schema.boolean().default(true).volatile()
+    .description('拦截顶层直接调用 subagent / subagent_fork，强制走 work_assign'),
 });
 export const inject = ['skills', 'tools'];
 
@@ -221,61 +206,29 @@ function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout }
 
 // 读 DSH 自带 Subagent 设置页保存的 namespace：subagent-model-selection。
 // 结构：{ enabled, defaultModel: { provider, model, reasoningEffort? }, allowedModels: [{ provider, model }] }
-function readPageSelection(ctx) {
-  const settings = typeof ctx.get === 'function' ? ctx.get('settings') : undefined;
-  if (!settings?.describe) return undefined;
-  try {
-    // 命名空间可能是 subagent / subagent-model-selection / subagent-model-selection-settings
-    // （取决于 profile 里的 entry id），按前缀合并，后出现的字段覆盖先出现的。
-    let merged;
-    for (const d of settings.describe()) {
-      if (typeof d?.ns !== 'string' || !d.ns.startsWith('subagent')) continue;
-      const v = d.value;
-      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
-      merged = { ...(merged ?? {}), ...v };
-    }
-    return merged;
-  } catch {
-    return undefined;
-  }
+// 带 .volatile() 的字段在运行时是 live 引用，必须 .get() 取值。
+function cfgValue(value) {
+  if (value && typeof value === 'object' && typeof value.get === 'function') return value.get();
+  return value;
 }
 
-function normalizeRoute(route) {
-  if (!route || typeof route !== 'object') return undefined;
-  const provider = route.provider ?? route.providerId;
-  const model = route.model ?? route.modelId;
-  if (typeof provider !== 'string' || typeof model !== 'string') return undefined;
-  const reasoningEffort = route.reasoningEffort ?? route.reasoning_effort;
-  return { provider, model, ...(typeof reasoningEffort === 'string' && reasoningEffort ? { reasoningEffort } : {}) };
+function tierRouteOf(config, childDepth) {
+  const provider = cfgValue(childDepth <= 1 ? config?.tier2Provider : config?.tier3Provider);
+  const model = cfgValue(childDepth <= 1 ? config?.tier2Model : config?.tier3Model);
+  if (typeof provider !== 'string' || typeof model !== 'string' || !provider || !model) return undefined;
+  return { provider, model };
 }
 
-function resolveAgentOptions(args, delegation, page, preset, childDepth) {
-  const pageActive = page !== undefined && page?.enabled !== false;
-  const tierRoute = delegation?.tiers ? normalizeRoute(delegation.tiers[String(childDepth)]) : undefined;
-  const tiered = delegation?.tiers && Object.keys(delegation.tiers).length > 0;
-  // 配了分层就锁死：不接受调用方指定的模型，避免模型自己挑贵的。
-  if (tiered && (args.provider || args.model)) {
-    const route = tierRoute ?? normalizeRoute(delegation?.defaultModel);
-    throw new Error(`本仓库已按层绑定模型，不接受调用方指定 provider/model。第 ${childDepth} 层使用 ${route ? `${route.provider}/${route.model}` : '继承父会话'}`);
+// 第 1 层（root）自己选模型；本插件只管它派出去的第二层和第三层。
+function resolveAgentOptions(args, config, childDepth) {
+  const route = tierRouteOf(config, childDepth);
+  const lock = cfgValue(config?.lockModels) !== false;
+  if (lock && (args.provider || args.model)) {
+    const where = route ? route.provider + '/' + route.model : '继承父会话';
+    throw new Error('本插件已按层绑定模型，不接受调用方指定 provider/model。第 ' + (childDepth + 1) + ' 层使用 ' + where);
   }
-  const layered = preset && delegation?.models ? normalizeRoute(delegation.models[preset]) : undefined;
-  const pageDefaults = pageActive ? normalizeRoute(page?.defaultModel ?? page?.default) : undefined;
-  const ownDefaults = delegation?.enabled === false ? undefined : normalizeRoute(delegation?.defaultModel);
-  const pageAllowed = pageActive && Array.isArray(page?.allowedModels) ? page.allowedModels : [];
-  const allowed = (pageAllowed.length > 0 ? pageAllowed : delegation?.allowedModels ?? [])
-    .map(normalizeRoute).filter(Boolean);
-
-  if (args.provider || args.model) {
-    if (!args.provider || !args.model) throw new Error('provider 与 model 必须同时给出');
-    if (allowed.length > 0
-      && !allowed.some((m) => m.provider === args.provider && m.model === args.model)) {
-      const list = allowed.map((m) => `${m.provider}/${m.model}`).join('、');
-      throw new Error(`模型 ${args.provider}/${args.model} 不在允许列表内；可选：${list}`);
-    }
-    return { provider: args.provider, model: args.model };
-  }
-  // 优先级：按层绑定 > 按 preset 映射 > 页面默认 > Config 默认 > 继承父会话。
-  return tierRoute ?? layered ?? pageDefaults ?? ownDefaults ?? undefined;
+  if (args.provider && args.model && !lock) return { provider: args.provider, model: args.model };
+  return route;
 }
 
 function workAssignTool(ctx, config) {
@@ -344,7 +297,7 @@ function workAssignTool(ctx, config) {
         const name = NAME_RE.test(wanted) ? wanted : undefined;
         const callerDepth = parent?.options?.subagentDepth ?? 0;
         const childDepth = callerDepth + 1;
-        const agentOptions = resolveAgentOptions(args, config?.delegation, readPageSelection(ctx), args.preset, childDepth);
+        const agentOptions = resolveAgentOptions(args, config, childDepth);
 
         const activation = await subagents.startActivation({
           provider: 'spawn',
@@ -372,7 +325,11 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.tools.register(workAssignTool(ctx, config)));
   // 顶层代理不许直接开子代理：必须走 work_assign（那里会注入 worktree cwd）。
   // 逃生阀：设 DSH_HOME_REPO_NO_GUARD=1 可在不卸载插件的情况下关掉这条拦截。
-  const guardEnabled = (config?.guard?.blockDirectDelegation ?? true) && process.env.DSH_HOME_REPO_NO_GUARD !== '1';
+  const guardEnabled = (cfgValue(config?.guardBlockDirectDelegation) ?? true) !== false && process.env.DSH_HOME_REPO_NO_GUARD !== '1';
+  // 本插件自带设置页，关掉 schema 自动生成表单。
+  ctx.inject(['settings'], (child) => {
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
+  });
   ctx.effect(() => ctx.tools.guard((execution) => {
     if (!guardEnabled) return undefined;
     if (execution.name !== 'subagent' && execution.name !== 'subagent_fork') return undefined;
