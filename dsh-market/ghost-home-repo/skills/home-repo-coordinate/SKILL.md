@@ -78,7 +78,18 @@ work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>
 
 解析顺序：**显式参数 > 按 preset 的分层映射 > 页面默认模型 > 插件 Config 默认 > 继承父会话**。
 
-分层映射写在插件 Config 里，键是 preset id：
+分层绑定写在插件 Config 的 `delegation.tiers` 里，**键是子代理深度**，不是 preset：
+
+```yaml
+delegation:
+  tiers:
+    "1": { provider: magpie, model: codex/gpt-6.2-sol }    # 第二层：执行负责人
+    "2": { provider: magpie, model: codex/gpt-6.1-terra }  # 第三层：实际执行
+```
+
+**配了 tiers 就锁死**：调用方传 `provider`/`model` 会直接报错，模型不能自选。
+
+另一张表按 preset id 绑定（可选）：
 
 ```yaml
 delegation:

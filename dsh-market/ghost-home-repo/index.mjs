@@ -22,11 +22,16 @@ export const Config = Schema.object({
       provider: Schema.string().required(),
       model: Schema.string().required(),
     })).default([]).description('work_assign 允许的模型；留空表示不限制'),
+    tiers: Schema.dict(Schema.object({
+      provider: Schema.string().required(),
+      model: Schema.string().required(),
+      reasoningEffort: Schema.string(),
+    })).default({}).description('按层绑定模型：键是子代理深度（1 = 第二层执行负责人，2 = 第三层实际执行）。配了这里就锁死，模型不能自选'),
     models: Schema.dict(Schema.object({
       provider: Schema.string().required(),
       model: Schema.string().required(),
       reasoningEffort: Schema.string(),
-    })).default({}).description('按 preset 分层指定模型，键为 preset id（如 implementer / lead）'),
+    })).default({}).description('按 preset 绑定模型，键为 preset id（如 implementer / lead）'),
   }).description('子代理模型'),
   guard: Schema.object({
     blockDirectDelegation: Schema.boolean().default(true)
@@ -244,8 +249,15 @@ function normalizeRoute(route) {
   return { provider, model, ...(typeof reasoningEffort === 'string' && reasoningEffort ? { reasoningEffort } : {}) };
 }
 
-function resolveAgentOptions(args, delegation, page, preset) {
+function resolveAgentOptions(args, delegation, page, preset, childDepth) {
   const pageActive = page !== undefined && page?.enabled !== false;
+  const tierRoute = delegation?.tiers ? normalizeRoute(delegation.tiers[String(childDepth)]) : undefined;
+  const tiered = delegation?.tiers && Object.keys(delegation.tiers).length > 0;
+  // 配了分层就锁死：不接受调用方指定的模型，避免模型自己挑贵的。
+  if (tiered && (args.provider || args.model)) {
+    const route = tierRoute ?? normalizeRoute(delegation?.defaultModel);
+    throw new Error(`本仓库已按层绑定模型，不接受调用方指定 provider/model。第 ${childDepth} 层使用 ${route ? `${route.provider}/${route.model}` : '继承父会话'}`);
+  }
   const layered = preset && delegation?.models ? normalizeRoute(delegation.models[preset]) : undefined;
   const pageDefaults = pageActive ? normalizeRoute(page?.defaultModel ?? page?.default) : undefined;
   const ownDefaults = delegation?.enabled === false ? undefined : normalizeRoute(delegation?.defaultModel);
@@ -262,8 +274,8 @@ function resolveAgentOptions(args, delegation, page, preset) {
     }
     return { provider: args.provider, model: args.model };
   }
-  // 分层映射（按 preset）优先于页面全局默认，其次插件 Config 默认，最后继承父会话。
-  return layered ?? pageDefaults ?? ownDefaults ?? undefined;
+  // 优先级：按层绑定 > 按 preset 映射 > 页面默认 > Config 默认 > 继承父会话。
+  return tierRoute ?? layered ?? pageDefaults ?? ownDefaults ?? undefined;
 }
 
 function workAssignTool(ctx, config) {
@@ -330,7 +342,9 @@ function workAssignTool(ctx, config) {
 
         const wanted = args.name ?? `impl-${issue}`;
         const name = NAME_RE.test(wanted) ? wanted : undefined;
-        const agentOptions = resolveAgentOptions(args, config?.delegation, readPageSelection(ctx), args.preset);
+        const callerDepth = parent?.options?.subagentDepth ?? 0;
+        const childDepth = callerDepth + 1;
+        const agentOptions = resolveAgentOptions(args, config?.delegation, readPageSelection(ctx), args.preset, childDepth);
 
         const activation = await subagents.startActivation({
           provider: 'spawn',
