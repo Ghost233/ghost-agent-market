@@ -343,6 +343,41 @@ function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout, 
   ].join('\n');
 }
 
+// 内联任务（task 模式）：没有 issue 正文，任务文本由调用方给。
+// shared 为 true 时子代理与派单者共用同一个 worktree——这就是 L2 在 issue 内部再带一个小组的做法。
+function buildTaskBrief({ repo, task, worktree, branch, mainCheckout, shared, instructions }) {
+  return [
+    `执行 ${repo} 的一个子任务（由上一层派单）。`,
+    '',
+    `你的工作目录: ${worktree}`,
+    shared ? '（与派单者共享同一个 worktree，见下方边界）' : `你的分支:     ${branch}`,
+    `主 checkout（只读，禁止写入）: ${mainCheckout}`,
+    '',
+    ...(shared ? [] : [
+      '开工第一件事：',
+      '  git rev-parse --abbrev-ref HEAD',
+      `如果不是 ${branch}，停下，用 send_message 通知派单者，不要自己切分支。`,
+      '',
+    ]),
+    '任务：',
+    '',
+    task,
+    '',
+    ...(typeof instructions === 'string' && instructions.trim()
+      ? ['执行纪律（调用方指定，优先级高于你自己的默认习惯）：', '', instructions.trim(), '']
+      : []),
+    '边界：',
+    shared
+      ? '  与派单者共享 worktree：只改分配给你的文件/目录；发现别人正在改同一个文件，先报告，不要覆盖。'
+      : '  只在这个 worktree 内写入。',
+    '  需要主 checkout 或其他仓库的信息时只读；需要改动就报告派单者。',
+    `  每次 bash 调用都带 workdir=${worktree}，文件用绝对路径（cd 不跨调用持久）。`,
+    '  不要自行 git add/commit/切分支/合并，git 操作由派单者统一做。',
+    '',
+    '完成后先写一行 workdir: <你实际的工作目录>，再写改动清单与验证结果。',
+  ].join('\n');
+}
+
 // 读 DSH 自带 Subagent 设置页保存的 namespace：subagent-model-selection。
 // 结构：{ enabled, defaultModel: { provider, model, reasoningEffort? }, allowedModels: [{ provider, model }] }
 // 带 .volatile() 的字段在运行时是 live 引用，必须 .get() 取值。
@@ -373,12 +408,14 @@ function resolveAgentOptions(args, config, childDepth) {
 function workAssignTool(ctx, config) {
   return {
     name: 'work_assign',
-    description: '把仓库 issue 派给一个子代理，子代理从该 issue 的隔离 worktree 启动（cwd 注入），而不是从 home repo 启动。自动建 worktree、拉 issue 原文内联进 prompt、立即返回子代理名字。派单前请先用 work_verify mode=snapshot 记基线。',
+    description: '派单给子代理，让它从指定 cwd 启动（cwd 注入），而不是从 home repo 启动。两种用法：issue 模式（抓仓库 issue 正文、建隔离 worktree）与 task 模式（内联任务文本，供第二层把子任务派给第三层）；task 模式可 shareWorktree 与派单者共用同一个 worktree。派单前请先用 work_verify mode=snapshot 记基线。',
     parameters: {
       type: 'object',
       properties: {
         repo: { type: 'string', description: '仓库目录名，如 ghost-agent-market' },
         issue: { type: 'string', description: '仓库 issue 号' },
+        task: { type: 'string', description: '内联任务文本（不走 issue）。第二层把子任务派给第三层时用；与 issue 二选一' },
+        shareWorktree: { type: 'boolean', description: 'true 时子代理共享调用方的 worktree（同一 checkout，靠文件归属分工），不新建 worktree；只能从 worktree 内调用' },
         slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
         branch: { type: 'string', description: '分支名；省略时用 issue/<issue>-<slug>' },
         name: { type: 'string', description: '子代理名（小写字母数字连字符，≤32）；省略时自动生成' },
@@ -388,7 +425,7 @@ function workAssignTool(ctx, config) {
         provider: { type: 'string', description: '子代理 LLM provider id' },
         instructions: { type: 'string', description: '附加到派单 prompt 的执行纪律：TDD、证据要求、回报格式、禁止的 git 操作等。只写纪律，不要重复 issue 正文' },
       },
-      required: ['repo', 'issue'],
+      required: ['repo'],
       additionalProperties: false,
     },
     output: {
@@ -405,7 +442,7 @@ function workAssignTool(ctx, config) {
       },
       render(_args, value) {
         return [{ type: 'text', text: value.ok
-          ? `已派单给子代理 ${value.name}\nworktree: ${value.worktree}\nbranch: ${value.branch}`
+          ? `已派单给子代理 ${value.name}\nworktree: ${value.worktree}${value.branch ? `\nbranch: ${value.branch}` : '\n（共享调用方的 worktree，未新建分支）'}`
           : `派单失败: ${value.error}` }];
       },
     },
@@ -416,33 +453,48 @@ function workAssignTool(ctx, config) {
       if (!parent) return { ok: false, error: '没有调用方 agent' };
 
       // 子代理的 cwd 是自己的 worktree，root 必须回到 Home Repo 根（靠标记文件往上找）。
-      const cwd = parent?.session?.header?.cwd;
-      const root = args.root ?? findHomeRoot(cwd) ?? cwd ?? process.cwd();
+      const callerCwd = parent?.session?.header?.cwd;
+      const root = args.root ?? findHomeRoot(callerCwd) ?? callerCwd ?? process.cwd();
       const repo = args.repo;
-      const issue = String(args.issue);
-      const slug = args.slug ?? 'work';
-      const branch = args.branch ?? `issue/${issue}-${slug}`;
-      const worktree = `${root}/worktrees/${repo}/${issue}-${slug}`;
+      const issueId = args.issue === undefined || args.issue === null ? '' : String(args.issue).trim();
+      const task = typeof args.task === 'string' ? args.task.trim() : '';
+      if (!issueId && !task) return { ok: false, error: '需要 issue（抓仓库 issue 正文）或 task（内联任务文本）' };
+      const share = args.shareWorktree === true;
+      if (share && !callerCwd) return { ok: false, error: 'shareWorktree 需要调用方有工作目录' };
+      if (!issueId && !share && !args.slug) return { ok: false, error: '内联任务且不共享 worktree 时必须给 slug（它决定 worktree 目录名）' };
+      const slug = args.slug ?? (issueId ? 'work' : 'subtask');
+      const branch = args.branch ?? (issueId ? `issue/${issueId}-${slug}` : `task/${slug}`);
+      const worktree = share
+        ? callerCwd
+        : (issueId ? `${root}/worktrees/${repo}/${issueId}-${slug}` : `${root}/worktrees/${repo}/${slug}`);
       const mainCheckout = `${root}/${repo}`;
+      if (share && (callerCwd === mainCheckout || callerCwd === root)) {
+        return { ok: false, error: 'shareWorktree 只能由 worktree 里的任务使用：调用方当前在主 checkout 或 Home Repo 根' };
+      }
+      const label = issueId ? `${repo}#${issueId}` : `${repo}[${slug}]`;
 
       try {
-        if (!existsSync(worktree)) {
+        if (!share && !existsSync(worktree)) {
           const newScript = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/new-worktree.sh', import.meta.url));
-          await execFileAsync(SHELL, [newScript, repo, issue, slug, branch, '--root', root], {
+          await execFileAsync(SHELL, [newScript, repo, issueId || '-', slug, branch, '--root', root], {
             env: SCRIPT_ENV, timeout: 180000, maxBuffer: 8 << 20,
           });
         }
-        let fetched;
-        try {
-          fetched = await ghIssue(repo, issue, worktree);
-        } catch (error) {
-          const hint = await issueOwnershipHint(root, repo, issue);
-          return { ok: false, error: `${error?.message ?? error}${hint}` };
+        let prompt;
+        if (issueId) {
+          let fetched;
+          try {
+            fetched = await ghIssue(repo, issueId, worktree);
+          } catch (error) {
+            const hint = await issueOwnershipHint(root, repo, issueId);
+            return { ok: false, error: `${error?.message ?? error}${hint}` };
+          }
+          prompt = buildBrief({ repo, issue: issueId, title: fetched.title, body: fetched.body, worktree, branch, mainCheckout, instructions: args.instructions });
+        } else {
+          prompt = buildTaskBrief({ repo, task, worktree, branch, mainCheckout, shared: share, instructions: args.instructions });
         }
-        const { title, body } = fetched;
-        const prompt = buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout, instructions: args.instructions });
 
-        const wanted = args.name ?? `impl-${issue}`;
+        const wanted = args.name ?? (issueId ? `impl-${issueId}` : `task-${slug}`);
         const name = NAME_RE.test(wanted) ? wanted : undefined;
         // 深度以持久化的 session header 为准；agent.options 不一定带 subagentDepth。
         const callerDepth = parent?.session?.header?.delegationDepth ?? parent?.options?.subagentDepth ?? 0;
@@ -455,7 +507,7 @@ function workAssignTool(ctx, config) {
 
         const activation = await subagents.startActivation({
           provider: 'spawn',
-          label: `${repo}#${issue}`,
+          label,
           ...(name ? { name } : {}),
           delivery: 'parent',
           parent,
@@ -465,7 +517,7 @@ function workAssignTool(ctx, config) {
           ...(agentOptions ? { agentOptions } : {}),
           prompt: [{ type: 'text', text: prompt }],
         });
-        return { ok: true, name: activation.name, worktree, branch };
+        return { ok: true, name: activation.name, worktree, branch: share ? '' : branch };
       } catch (error) {
         return { ok: false, error: error?.message ?? String(error) };
       }
@@ -667,4 +719,4 @@ export function apply(ctx, config) {
 }
 
 // 供冒烟测试直接断言内部规则；不参与运行时装配。
-export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, buildBrief, activationMode };
+export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief, activationMode };

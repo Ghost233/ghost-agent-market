@@ -49,7 +49,8 @@ assert.ok(!names.some((n) => n.includes('worktrees') || n.endsWith('-x')), '排�
 assert.ok(names.includes('home-repo-init') && names.includes('home-repo-coordinate'), '内置 skill 保留');
 assert.ok(names.includes('home-repo-run'), '日常入口 skill 注册');
 assert.ok(names.includes('home-repo-issue-audit'), 'issue 体检 skill 注册');
-assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 4, 'catalog 与 skills 目录一致（4 个内置 skill）');
+assert.ok(names.includes('home-repo-spec-delivery'), '第二层交付模式 skill 注册');
+assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 5, 'catalog 与 skills 目录一致（5 个内置 skill）');
 // 描述带仓库标签，rank 区分 .dsh/.agents
 const nexus = list.find((c) => c.name === 'ghostnexus-deploy-release');
 assert.equal(nexus.description, '[GhostNexus] 发布 Nexus 到生产环境');
@@ -62,7 +63,7 @@ assert.ok(def.content.includes('步骤一'));
 assert.ok(!def.content.includes('---'));
 
 // ---------- Home Repo 模式提示（system prompt runtime context） ----------
-const { homeModeText, workVerifyTool, workIssueTool, buildBrief } = plugin.__internals;
+const { homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief } = plugin.__internals;
 writeFileSync(join(root, '.dsh-home-repo'), '{"kind":"home-repo","version":1}\n');
 
 const coordAgent = { session: { header: { cwd: root, delegationDepth: 0 } } };
@@ -216,6 +217,39 @@ assert.equal(dirty.code, 1, '有错误时退出码为 1');
 assert.ok(dirty.stdout.includes('MISPLACED'), '建在 Home Repo 的号判 MISPLACED');
 assert.ok(dirty.stdout.includes('MISSING'), '两边都没有的号判 MISSING');
 assert.ok(dirty.stdout.includes('NO-ACCEPT'), '缺验收标准判 NO-ACCEPT');
+
+// ---------- work_assign：task 模式（第二层派第三层）----------
+const taskBrief = buildTaskBrief({ repo: 'GhostNexus', task: '写测试', worktree: '/wt', branch: 'task/x', mainCheckout: '/main', shared: true, instructions: '先写失败测试。' });
+assert.ok(taskBrief.includes('写测试'), '任务文本进入 prompt');
+assert.ok(taskBrief.includes('共享 worktree'), '共享模式写明边界');
+assert.ok(!taskBrief.includes('git rev-parse --abbrev-ref HEAD'), '共享模式不检查分支');
+assert.ok(taskBrief.includes('先写失败测试。'), '纪律同样注入 task 模式');
+
+const activations = [];
+const assignTool = workAssignTool(
+  { get: (name) => (name === 'subagents' ? { startActivation: async (opts) => { activations.push(opts); return { name: opts.name ?? 'child' }; } } : undefined) },
+  { activation: 'always', tier2Provider: 'p2', tier2Model: 'm2', tier3Provider: 'p3', tier3Model: 'm3' },
+);
+const l2dir = join(root, 'worktrees', 'GhostNexus', '12-a');
+mkdirSync(l2dir, { recursive: true });
+const l2exec = { agent: { session: { header: { cwd: l2dir, delegationDepth: 1 } } } };
+
+let assigned = await assignTool.execute({ repo: 'GhostNexus', task: '写测试', shareWorktree: true, name: 'task-a', root }, l2exec);
+assert.equal(assigned.ok, true, '第二层能派内联任务: ' + JSON.stringify(assigned));
+assert.equal(activations[0].cwd, l2dir, '共享 worktree：cwd 等于调用方目录');
+assert.deepEqual(activations[0].agentOptions, { provider: 'p3', model: 'm3' }, '第二层的子代理走第三层模型');
+
+assigned = await assignTool.execute({ repo: 'GhostNexus', shareWorktree: true, root }, l2exec);
+assert.equal(assigned.ok, false, '既无 issue 也无 task 必须报错');
+assert.ok(assigned.error.includes('issue'), '错误信息指明要 issue 或 task');
+
+assigned = await assignTool.execute({ repo: 'GhostNexus', task: 'x', root }, l2exec);
+assert.equal(assigned.ok, false, '内联任务不共享 worktree 时必须给 slug');
+assert.ok(assigned.error.includes('slug'));
+
+const rootExec = { agent: { session: { header: { cwd: join(root, 'GhostNexus'), delegationDepth: 0 } } } };
+assigned = await assignTool.execute({ repo: 'GhostNexus', task: 'x', shareWorktree: true, root }, rootExec);
+assert.equal(assigned.ok, false, '主 checkout 不能共享 worktree');
 
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 

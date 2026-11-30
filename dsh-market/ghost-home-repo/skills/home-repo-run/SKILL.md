@@ -85,8 +85,12 @@ work_assign({ repo, issue, slug, instructions: [
 ].join('\n') })
 ```
 
-仓库内部有完整 spec 时：把 spec 原文贴进 issue 正文（工具会原样内联），纪律用上面的模板，
-不要再单独调 `spec-delivery`。
+仓库内部有完整 spec、要第二层再带一个小队做完时：把 spec 原文贴进 issue 正文（工具会原样内联），
+派单时 `instructions` 写「按 home-repo-spec-delivery 执行」。第二层会读那个 skill，用
+`work_assign({task, shareWorktree:true})` 在自己 worktree 里并行第三层、只读审查、汇总回报。
+
+不要指望在根会话里调 `spec-delivery`——它要求根会话 + 团队任务板 + 共享 checkout，
+与本框架冲突；`home-repo-spec-delivery` 就是它的 worktree 版。
 
 ### 可选：审查波
 
