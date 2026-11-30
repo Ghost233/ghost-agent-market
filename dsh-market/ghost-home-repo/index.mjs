@@ -405,6 +405,20 @@ function resolveAgentOptions(args, config, childDepth) {
   return route;
 }
 
+// 调用方的真实工作目录：dsh-subagent 建子会话时把 header.cwd 抄成父会话的 workspace，
+// 而 startActivation({ cwd }) 只写进 workingDirectory 服务（childSessionMeta 不认它）。
+// 所以子代理读 header.cwd 永远拿到 Home Repo 根，必须问 workingDirectory 才知道 worktree。
+async function callerWorkdir(ctx, parent, signal) {
+  const service = (typeof ctx?.get === 'function' ? ctx.get('workingDirectory') : undefined) ?? ctx?.workingDirectory;
+  if (!service || typeof service.ensure !== 'function') return undefined;
+  try {
+    const cwd = await service.ensure(parent, signal);
+    return typeof cwd === 'string' && cwd ? cwd : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function workAssignTool(ctx, config) {
   return {
     name: 'work_assign',
@@ -453,8 +467,9 @@ function workAssignTool(ctx, config) {
       if (!parent) return { ok: false, error: '没有调用方 agent' };
 
       // 子代理的 cwd 是自己的 worktree，root 必须回到 Home Repo 根（靠标记文件往上找）。
-      const callerCwd = parent?.session?.header?.cwd;
-      const root = args.root ?? findHomeRoot(callerCwd) ?? callerCwd ?? process.cwd();
+      const headerCwd = parent?.session?.header?.cwd;
+      const callerCwd = (await callerWorkdir(ctx, parent, exec?.signal)) ?? headerCwd;
+      const root = args.root ?? findHomeRoot(callerCwd) ?? headerCwd ?? process.cwd();
       const repo = args.repo;
       const issueId = args.issue === undefined || args.issue === null ? '' : String(args.issue).trim();
       const task = typeof args.task === 'string' ? args.task.trim() : '';

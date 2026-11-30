@@ -69,6 +69,17 @@ git add -A && git commit -m "<type>(<scope>): <说明>"
 
 提交身份按仓库 AGENTS.md（如 Ghost233 / only.yesc@gmail.com）。不推送、不合并、不开 PR——那是 lead 的事。
 
+## 3.5 收尾核界
+
+完工前跑一次边界核验，预期目录写你自己的 worktree。路径用 `pwd -P` 取——子会话 session header 里的 cwd 是 Home Repo 根，不是 worktree：
+
+```
+work_verify({ mode: 'check', worktrees: ['/绝对路径/worktrees/<repo>/<issue>-<slug>'] })
+```
+
+同一波有多个 worktree 时一次全部传入，否则同批其他 worktree 的正常改动会被判 CROSS。
+报告里出现 CROSS 就回上一节用 `git status --short` 定位；属于第三层越界的，让它自己回退。
+
 ## 4. 回报 lead
 
 固定六项，缺一项都算没做完：
