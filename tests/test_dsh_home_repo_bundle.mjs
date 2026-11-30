@@ -2,6 +2,7 @@
 // 由 .github/workflows/release-dsh-home-repo.yml 在 validate 阶段执行。
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -56,7 +57,96 @@ const def = await provider.get(nexus, { cwd: root });
 assert.ok(def.content.includes('步骤一'));
 assert.ok(!def.content.includes('---'));
 
-console.log('PASS: 子仓库 skill 发现 Provider 全部断言通过（' + names.length + ' 个 catalog 条目）');
+// ---------- Home Repo 模式提示（system prompt runtime context） ----------
+const { homeModeText, workVerifyTool, workIssueTool } = plugin.__internals;
+writeFileSync(join(root, '.dsh-home-repo'), '{"kind":"home-repo","version":1}\n');
+
+const coordAgent = { session: { header: { cwd: root, delegationDepth: 0 } } };
+const coordText = homeModeText(coordAgent, {});
+assert.ok(coordText.includes('Home Repo 模式：协调者'), '协调者能看到模式块');
+assert.ok(coordText.includes('work_issue'), '模式块讲清 issue 归属');
+assert.ok(coordText.includes('.dsh-home-repo'), '模式块点名标记文件');
+
+const execAgent = { session: { header: { cwd: join(root, 'worktrees', 'repoX', '1-a'), delegationDepth: 2 } } };
+const execText = homeModeText(execAgent, {});
+assert.ok(execText.includes('第 3 层执行者'), '层号按持久化的 delegationDepth 推导');
+assert.ok(execText.includes('只在自己的 worktree 内写入'), '执行者能看到写入边界');
+
+// 框架外不注入：普通会话不能被污染
+assert.equal(homeModeText({ session: { header: { cwd: tmpdir(), delegationDepth: 0 } } }, {}), '', '框架外不注入');
+assert.equal(homeModeText(undefined, {}), '', '没有 agent 时返回空串');
+
+// 分层模型写进提示，留空的层显示「继承父会话」
+const tierText = homeModeText(coordAgent, { tier2Provider: 'magpie', tier2Model: 'codex/gpt-6.2-sol' });
+assert.ok(tierText.includes('magpie/codex/gpt-6.2-sol'), '模式块带上第二层模型');
+assert.ok(tierText.includes('第三层（实际执行）: 继承父会话'), '留空层显示继承');
+
+// ---------- work_issue：issue 归属机械化 ----------
+const issueTool = workIssueTool({});
+const shellExec = { agent: { session: { header: { cwd: root } } } };
+
+let created = await issueTool.execute({ repo: '.', title: 'x' }, shellExec);
+assert.equal(created.ok, false, '拒绝把子仓库 issue 建在 Home Repo');
+assert.ok(created.error.includes('不能建在 Home Repo'), '错误信息说明归属');
+
+execFileSync('git', ['init', '-q', join(root, 'GhostNexus')]);
+execFileSync('git', ['-C', join(root, 'GhostNexus'), 'remote', 'add', 'origin', 'https://github.com/Ghost233/GhostNexus.git']);
+created = await issueTool.execute({ repo: 'GhostNexus', title: '演示', body: '正文', dryRun: true }, shellExec);
+assert.equal(created.ok, true, 'dryRun 不联网也不建 issue');
+assert.equal(created.repo, 'Ghost233/GhostNexus', '解析出子仓库的 owner/repo');
+assert.ok(created.body.includes('正文'), '正文原样保留');
+
+// ---------- work_verify：一波并行时按多个 worktree 核验 ----------
+const repoDir = join(root, 'GhostNexus');
+writeFileSync(join(repoDir, 'README.md'), '# demo\n');
+const gitIdent = ['-c', 'user.name=CI', '-c', 'user.email=ci@example.com'];
+execFileSync('git', ['-C', repoDir, 'add', 'README.md']);
+execFileSync('git', ['-C', repoDir, ...gitIdent, 'commit', '-qm', 'init']);
+const wtA = join(root, 'worktrees', 'GhostNexus', '1-a');
+const wtB = join(root, 'worktrees', 'GhostNexus', '2-b');
+execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-q', wtA, '-b', 'issue/1-a']);
+execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-q', wtB, '-b', 'issue/2-b']);
+
+// ---------- apply()：模式提示确实注册到 systemPrompt ----------
+let registered;
+plugin.apply({
+  skills: { registerProvider() {} },
+  tools: { register() {} },
+  inject(services, install) {
+    if (!services.includes('systemPrompt')) return;
+    install({
+      effect: (fn) => fn(),
+      systemPrompt: { context: (contribution) => { registered = contribution; return () => {}; } },
+    });
+  },
+});
+assert.ok(registered, 'apply() 注册了 systemPrompt runtime context');
+assert.equal(registered.name, 'ghost-home-repo:mode', 'context 名字稳定（重复注册会冲突）');
+assert.equal(typeof registered.text, 'function', '文本按 agent 动态生成');
+assert.ok(registered.text({ agent: coordAgent }).includes('协调者'), '协调者拿到模式块');
+assert.ok(registered.text({ agent: execAgent }).includes('第 3 层执行者'), '子代理拿到执行者块');
+assert.equal(registered.text({ agent: { session: { header: { cwd: tmpdir() } } } }), '', '框架外为空串');
+
+const verify = workVerifyTool();
+let report = await verify.execute({ mode: 'snapshot', root }, shellExec);
+assert.equal(report.ok, true, '基线记录成功: ' + report.report);
+
+// 两个 worktree 各自产生改动，模拟一波并行派单
+writeFileSync(join(wtA, 'a.txt'), 'A\n');
+writeFileSync(join(wtB, 'b.txt'), 'B\n');
+
+// 只传一个 worktree：同批另一个会被误判越界 —— 这是多 worktree 参数存在的理由
+report = await verify.execute({ mode: 'check', root, worktree: wtA }, shellExec);
+assert.equal(report.ok, false, '单 worktree 核验会把同批其他 worktree 误判为越界');
+assert.ok(report.report.includes('CROSS'), '误判表现为 CROSS');
+
+// 传数组：两个都算预期，边界干净
+report = await verify.execute({ mode: 'check', root, worktrees: [wtA, wtB] }, shellExec);
+assert.equal(report.ok, true, '多 worktree 核验不再误判: ' + report.report);
+assert.ok(!report.report.includes('CROSS'), '没有越界项');
+assert.equal((report.report.match(/\[EXPECT\]/g) ?? []).length, 2, '两个 worktree 都是 EXPECT');
+
+console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree 全部断言通过（' + names.length + ' 个 catalog 条目）');
 
 // 显式关闭 watcher 并退出：Linux 上 fs.watch 递归监听可用且可能拖住事件循环，
 // 冒烟测试断言完成后直接退出，不依赖 unref 语义。

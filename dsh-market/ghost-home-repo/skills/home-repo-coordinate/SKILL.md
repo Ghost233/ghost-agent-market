@@ -20,6 +20,17 @@ DSH 的子代理**继承父会话的工作目录和权限范围**。lead 在 hom
 
 注意 cwd 只改「起点」，不改「边界」。写不到别处这件事，靠下面的核验兜底。
 
+### 模式提示：谁都不用记自己在哪一层
+
+会话落在带 `.dsh-home-repo` 的目录里时，插件会往**每个 agent 的 system prompt** 里写一块
+runtime context：
+
+- 顶层看到「Home Repo 模式：协调者」——issue 归属规则、派单纪律、并发槽位、当前绑定的第二层/第三层模型；
+- 子代理看到「Home Repo 模式：第 N 层执行者」——自己的 worktree、主 checkout 只读、跨仓库需求找 lead。
+
+文本按 agent 的 cwd 与持久化的 `delegationDepth` 实时生成，普通会话不会被污染。也就是说
+下面这些规则不只写给人看，模型每轮都带着它们开工。
+
 ## 标准流程
 
 ### 1. 记基线（派单前）
@@ -31,6 +42,16 @@ work_verify({ mode: "snapshot", root: "<home repo 绝对路径>" })
 记录此刻所有工作区的 git status。**不记基线，事后的核验就没有意义**——这些仓库平时就是脏的。
 
 ### 2. 派单
+
+issue 必须属于**目标子仓库**——`work_assign` 拿 issue 号去子仓库的 origin 取正文，
+Home Repo 的总 issue 号在这里无效。把拆出来的任务落成子仓库 issue 用 `work_issue`：
+
+```
+work_issue({ repo: "GhostCodexSentinel", title: "夜间只读摘要", body: "验收：…", homeIssue: 12 })
+```
+
+它会校验 `homeIssue` 确实是 Home Repo 的 issue，在正文末尾追加「关联 Home Repo 总 issue #12」，
+返回子仓库的 issue 号。拿到号再派单：
 
 ```
 work_assign({ repo: "ghost-agent-market", issue: 4, slug: "home-repo-isolation" })
@@ -54,6 +75,14 @@ work_assign({ repo: "ghost-agent-market", issue: 4, slug: "home-repo-isolation" 
 ```
 work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>" })
 ```
+
+**一波并行多个子代理时**，一次把本波全部预期 worktree 传进去：
+
+```
+work_verify({ mode: "check", root: "<home>", worktrees: ["<wt1>", "<wt2>", "<wt3>"] })
+```
+
+只传一个时，同批其他 worktree 的正常改动会被判成 `CROSS`——那是工具的视野问题，不是越界。
 
 只报告**相对基线新增**的改动，并把不在预期范围内的标成 `CROSS`，退出码非零。
 
@@ -129,3 +158,8 @@ bash scripts/verify-boundaries.sh check --root <home> --expect <worktree>
 **work_assign 报 `ACTIVATION_LIMIT_REACHED`**：并发槽位满了（默认 8，整棵树共享）。等一个结束，或先 `dispose` 掉不用的。
 
 **work_assign 报没有 `ctx.subagents`**：当前 profile 没装子代理能力，只能用「手工兜底」。
+
+**work_assign 报「没有 issue」或被 404**：多半是把 Home Repo 的总 issue 号当成子仓库的了。
+报错里会指出这个号属于 Home Repo 并给出 `work_issue` 的调用形状，按提示先建仓库 issue。
+
+**work_verify 报一堆 `CROSS` 但都是同批的 worktree**：并行派单时漏传了 `worktrees` 数组。

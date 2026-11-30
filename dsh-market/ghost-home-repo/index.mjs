@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, watch } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import Schema from '@deepseek-ai/schemastery';
@@ -58,12 +58,79 @@ function activationMode(config) {
   return mode === 'always' || mode === 'never' ? mode : 'auto';
 }
 
+// ---------- Home Repo 模式提示（system prompt runtime context） ----------
+// 「明确告诉当前工作区你处在 Home Repo 模式」这件事不能靠人记：这里把规则写进每个
+// agent 的 system prompt，按它自己的 cwd 与深度生成。协调者看到派单/issue 归属纪律，
+// 执行者看到写入边界。装配在每次请求时做，cwd 变了、标记被删了都立刻跟着变。
+function agentCwd(agent) {
+  return agent?.session?.header?.cwd;
+}
+
+function agentDepth(agent) {
+  // 深度以持久化的 session header 为准；agent.options 不一定带 subagentDepth。
+  return agent?.session?.header?.delegationDepth ?? agent?.options?.subagentDepth ?? 0;
+}
+
+function tierSummary(config) {
+  const fmt = (provider, model, fallback) => {
+    const p = cfgValue(provider);
+    const m = cfgValue(model);
+    return typeof p === 'string' && typeof m === 'string' && p && m ? `${p}/${m}` : fallback;
+  };
+  return [
+    `第二层（执行负责人）: ${fmt(config?.tier2Provider, config?.tier2Model, '继承父会话')}`,
+    `第三层（实际执行）: ${fmt(config?.tier3Provider, config?.tier3Model, '继承父会话')}`,
+  ].join('\n');
+}
+
+/** 生成 Home Repo 模式的说明文本；不在框架内返回空串（不污染普通会话）。 */
+function homeModeText(agent, config) {
+  if (!agent || activationMode(config) === 'never') return '';
+  const cwd = agentCwd(agent);
+  const root = findHomeRoot(cwd) ?? (activationMode(config) === 'always' ? cwd : undefined);
+  if (!root) return '';
+  const depth = agentDepth(agent);
+  if (depth > 0) {
+    return [
+      `## Home Repo 模式：第 ${depth + 1} 层执行者`,
+      '',
+      `Home Repo 根: ${root}`,
+      `工作目录:     ${cwd ?? '(未知)'}`,
+      '',
+      '规则：',
+      '- 只在自己的 worktree 内写入；主 checkout（`' + root + '/<repo>`）与其他仓库只读。',
+      '- 需要别的仓库的信息或改动，用 send_message 报告 lead，不要自己去翻、更不要自己去改。',
+      '- 每次 bash 调用都带 workdir，文件用绝对路径（cd 不跨调用持久）。',
+      '- 完工时先写一行 `workdir: <实际工作目录>`，再写改动清单与验证结果。',
+    ].join('\n');
+  }
+  return [
+    '## Home Repo 模式：协调者',
+    '',
+    `当前工作区属于 Home Repo 协调仓库: ${root}（标记文件 ${HOME_MARKER}）`,
+    '',
+    'issue 归属（最容易错的一条）：',
+    '- work_assign 的 issue 号属于**目标子仓库**，不是 Home Repo 的编号。',
+    '- 子仓库 issue 必须建在子仓库里：用 work_issue({repo, title, body, homeIssue}) 或 gh issue create -R <owner>/<repo>，body 引用 Home Repo 总 issue #N。',
+    '- Home Repo 仓库自己只放总 issue（跨仓库设计、任务清单）；建错地方 work_assign 会抓不到需求。',
+    '',
+    '派单：',
+    '- 用 work_assign({repo, issue, slug})；顶层直接调 subagent / subagent_fork 会被拒绝。',
+    '- 并发槽位 8 且整棵树共享，一波派 3–4 个，给第三层留嵌套余量。',
+    '- 派单前 work_verify({mode:"snapshot"})；一波结束后 work_verify({mode:"check", worktrees:[...本波全部 worktree]})。',
+    '- 只给单个 worktree 做 check 时，同批其他 worktree 的正常改动会被误判 CROSS。',
+    '',
+    '分层模型（本插件事先绑定，子代理不能自选）：',
+    tierSummary(config),
+  ].join('\n');
+}
+
 // ---------- work_verify：跨仓库改动边界核查 ----------
 // 不依赖任何 DSH 包：直接构造 ToolDefinition（name/description/parameters/output/execute）。
 function workVerifyTool() {
   return {
     name: 'work_verify',
-    description: '核对跨仓库改动边界。跑 verify-boundaries.sh：默认对照最新基线，只报告新增改动，并把不在 --expect 范围内的判为越界。派单前用 mode=snapshot 记基线，派单后跑 check 验收。',
+    description: '核对跨仓库改动边界。跑 verify-boundaries.sh：默认对照最新基线，只报告新增改动，并把不在预期范围内的判为越界。派单前用 mode=snapshot 记基线，派单后跑 check 验收；一波并行多个子代理时用 worktrees 数组一次传全部预期 worktree，否则同批其他 worktree 的改动会被误判越界。',
     parameters: {
       type: 'object',
       properties: {
@@ -72,7 +139,8 @@ function workVerifyTool() {
         repo: { type: 'string', description: '仓库目录名，如 ghost-agent-market' },
         issue: { type: 'string', description: 'issue 号' },
         slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
-        worktree: { type: 'string', description: '期望被改动的 worktree 绝对路径；省略时由 repo/issue/slug 推导' },
+        worktree: { type: 'string', description: '期望被改动的单个 worktree 绝对路径；省略时由 repo/issue/slug 推导' },
+        worktrees: { type: 'array', items: { type: 'string' }, description: '批量核验：一波并行多个子代理时，一次传入本波全部预期的 worktree 绝对路径' },
         baseline: { type: 'string', description: '基线文件路径；省略时用最新一份' },
       },
       additionalProperties: false,
@@ -94,10 +162,18 @@ function workVerifyTool() {
       const mode = args.mode ?? 'check';
       const argv = [VERIFY_SCRIPT, mode, '--root', root];
       if (args.baseline) argv.push('--baseline', args.baseline);
-      const worktree = args.worktree ?? (args.repo && args.issue
-        ? `${root}/worktrees/${args.repo}/${args.issue}${args.slug ? `-${args.slug}` : ''}`
-        : undefined);
-      if (mode === 'check' && worktree) argv.push('--expect', worktree);
+      // 预期目录：worktrees 数组 > worktree（字符串，或模型手滑传成数组）> repo/issue/slug 推导。
+      const expected = [];
+      const push = (value) => {
+        if (Array.isArray(value)) for (const item of value) push(item);
+        else if (typeof value === 'string' && value.trim()) expected.push(value.trim().replace(/\/+$/, ''));
+      };
+      push(args.worktrees);
+      push(args.worktree);
+      if (expected.length === 0 && args.repo && args.issue) {
+        expected.push(`${root}/worktrees/${args.repo}/${args.issue}${args.slug ? `-${args.slug}` : ''}`);
+      }
+      if (mode === 'check') for (const path of expected) argv.push('--expect', path);
       try {
         const { stdout, stderr } = await execFileAsync(SHELL, argv, { cwd: root, env: SCRIPT_ENV, timeout: 180000, maxBuffer: 8 << 20 });
         return { ok: true, exitCode: 0, report: `${stdout}${stderr}`.trim() };
@@ -193,17 +269,46 @@ async function scanRepoSkills(cwd, warn) {
 // 用 ctx.get('subagents') 机会性消费（宿主没有该服务时只是不可用，不拖垮插件）。
 const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 
-async function ghIssue(repo, issue, cwd) {
-  const remote = await execFileAsync('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { env: SCRIPT_ENV })
+const ORIGIN_GIT = /^git@github\.com:/;
+const ORIGIN_HTTPS = /^https:\/\/github\.com\//;
+
+/** 解析某个目录 origin 指向的 <owner>/<repo>；解析不出来返回空串。 */
+async function repoSlugOf(dir) {
+  const remote = await execFileAsync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { env: SCRIPT_ENV })
     .then((r) => r.stdout.trim())
     .catch(() => '');
-  const slug = remote.replace(/^git@github\.com:/, '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
+  return remote.replace(ORIGIN_GIT, '').replace(ORIGIN_HTTPS, '').replace(/\.git$/, '');
+}
+
+async function ghIssue(repo, issue, cwd) {
+  const slug = await repoSlugOf(cwd);
   if (!slug) throw new Error(`无法从 ${cwd} 的 origin 解析出 <owner>/<repo>`);
   const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', slug, '--json', 'title,body'], {
     env: SCRIPT_ENV, timeout: 60000, maxBuffer: 8 << 20,
   });
   const parsed = JSON.parse(raw.stdout);
   return { slug, title: parsed.title ?? '', body: parsed.body ?? '' };
+}
+
+// 抓不到 issue 时最常见的成因：这个号是 Home Repo 的总 issue，不是子仓库的 issue。
+// 直接把事实摆出来，别让调用方在「404」里猜。
+async function issueOwnershipHint(root, repo, issue) {
+  try {
+    const homeSlug = await repoSlugOf(root);
+    if (!homeSlug) return '';
+    const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', homeSlug, '--json', 'title,number'], {
+      env: SCRIPT_ENV, timeout: 60000, maxBuffer: 8 << 20,
+    });
+    const found = JSON.parse(raw.stdout);
+    return [
+      '',
+      `issue #${issue} 属于 Home Repo（${homeSlug}）：${found.title ?? ''}`,
+      `work_assign 的 issue 号必须属于目标子仓库 ${repo}。`,
+      `先把任务落成子仓库 issue：work_issue({ repo: "${repo}", title, body, homeIssue: ${issue} })，再用返回的号派单。`,
+    ].join('\n');
+  } catch {
+    return '';
+  }
 }
 
 function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout }) {
@@ -319,7 +424,14 @@ function workAssignTool(ctx, config) {
             env: SCRIPT_ENV, timeout: 180000, maxBuffer: 8 << 20,
           });
         }
-        const { title, body } = await ghIssue(repo, issue, worktree);
+        let fetched;
+        try {
+          fetched = await ghIssue(repo, issue, worktree);
+        } catch (error) {
+          const hint = await issueOwnershipHint(root, repo, issue);
+          return { ok: false, error: `${error?.message ?? error}${hint}` };
+        }
+        const { title, body } = fetched;
         const prompt = buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout });
 
         const wanted = args.name ?? `impl-${issue}`;
@@ -353,6 +465,94 @@ function workAssignTool(ctx, config) {
   };
 }
 
+// ---------- work_issue：把拆出来的任务落成「子仓库」issue ----------
+// 前提 1 的机械化：issue 建在哪个仓库由工具决定，不由人记。
+function workIssueTool(ctx) {
+  return {
+    name: 'work_issue',
+    description: '把拆出来的任务落成目标子仓库的 issue，避免建到 Home Repo 里（work_assign 的 issue 号必须属于子仓库）。提供 homeIssue 时会校验该总 issue 存在，并在 body 末尾追加「关联 Home Repo 总 issue #N」。',
+    parameters: {
+      type: 'object',
+      properties: {
+        repo: { type: 'string', description: '子仓库目录名，如 GhostCodexSentinel' },
+        title: { type: 'string', description: 'issue 标题' },
+        body: { type: 'string', description: 'issue 正文，写清验收标准' },
+        homeIssue: { type: 'string', description: 'Home Repo 总 issue 号；提供则校验存在并追加关联行' },
+        labels: { type: 'array', items: { type: 'string' }, description: '可选标签' },
+        root: { type: 'string', description: 'home repo 绝对路径；省略时从会话 cwd 往上找标记文件' },
+        dryRun: { type: 'boolean', description: 'true 时只报告会建到哪个仓库，不真的创建' },
+      },
+      required: ['repo', 'title'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          repo: { type: 'string' },
+          number: { type: 'number' },
+          url: { type: 'string' },
+          error: { type: 'string' },
+        },
+        required: ['ok'],
+      },
+      render(_args, value) {
+        return [{ type: 'text', text: value.ok
+          ? `已建 issue ${value.repo}#${value.number ?? '?'}\n${value.url ?? ''}\n下一步: work_assign({ repo: "${value.repo}", issue: "${value.number ?? ''}", slug })`
+          : `建 issue 失败: ${value.error}` }];
+      },
+    },
+    async execute(args, exec) {
+      const cwd = exec?.agent?.session?.header?.cwd;
+      const root = args.root ?? findHomeRoot(cwd) ?? cwd ?? process.cwd();
+      const repoName = typeof args.repo === 'string' ? args.repo.trim() : '';
+      if (!repoName) return { ok: false, error: 'repo 不能为空' };
+      const repoDir = join(root, repoName);
+      if (resolve(repoDir) === resolve(root)) {
+        return { ok: false, error: '子仓库 issue 不能建在 Home Repo 里：repo 要填子目录名' };
+      }
+      if (!existsSync(join(repoDir, '.git'))) {
+        return { ok: false, error: `${root} 下没有子仓库 ${repoName}（缺 ${repoName}/.git）` };
+      }
+      const slug = await repoSlugOf(repoDir);
+      if (!slug) return { ok: false, error: `无法从 ${repoDir} 的 origin 解析出 <owner>/<repo>` };
+
+      let linked = '';
+      if (args.homeIssue !== undefined && args.homeIssue !== null && String(args.homeIssue).trim() !== '') {
+        const homeSlug = await repoSlugOf(root);
+        if (!homeSlug) return { ok: false, error: '给了 homeIssue，但 Home Repo 的 origin 解析不出 <owner>/<repo>' };
+        try {
+          const raw = await execFileAsync('gh', ['issue', 'view', String(args.homeIssue), '--repo', homeSlug, '--json', 'number'], {
+            env: SCRIPT_ENV, timeout: 60000, maxBuffer: 8 << 20,
+          });
+          const found = JSON.parse(raw.stdout);
+          linked = `关联 Home Repo 总 issue #${found.number ?? args.homeIssue}`;
+        } catch {
+          return { ok: false, error: `Home Repo（${homeSlug}）里没有 issue #${args.homeIssue}；先建总 issue，或去掉 homeIssue` };
+        }
+      }
+
+      const body = [typeof args.body === 'string' ? args.body.trim() : '', linked].filter(Boolean).join('\n\n');
+      if (args.dryRun) return { ok: true, repo: slug, body };
+
+      const argv = ['issue', 'create', '--repo', slug, '--title', args.title, '--body', body];
+      for (const label of Array.isArray(args.labels) ? args.labels : []) {
+        if (typeof label === 'string' && label.trim()) argv.push('--label', label.trim());
+      }
+      try {
+        const { stdout } = await execFileAsync('gh', argv, { env: SCRIPT_ENV, timeout: 120000, maxBuffer: 8 << 20 });
+        const url = stdout.trim().split('\n').filter(Boolean).pop() ?? '';
+        const matched = /\/issues\/(\d+)\s*$/.exec(url);
+        return { ok: true, repo: slug, number: matched ? Number(matched[1]) : undefined, url };
+      } catch (error) {
+        const detail = `${error?.stdout ?? ''}${error?.stderr ?? ''}`.trim();
+        return { ok: false, error: detail || (error?.message ?? String(error)) };
+      }
+    },
+  };
+}
+
 export function apply(ctx, config) {
   const warn = (msg) => { try { ctx.logger?.warn?.(msg); } catch { console.warn(msg); } };
   // 只装了 skills 的最小宿主（例如冒烟测试）也要能加载：工具、guard、settings 都是可选接缝。
@@ -361,6 +561,7 @@ export function apply(ctx, config) {
   if (hasTools) {
     onEffect(() => ctx.tools.register(workVerifyTool()));
     onEffect(() => ctx.tools.register(workAssignTool(ctx, config)));
+    onEffect(() => ctx.tools.register(workIssueTool(ctx)));
   }
   // 顶层代理不许直接开子代理：必须走 work_assign（那里会注入 worktree cwd）。
   // 逃生阀：设 DSH_HOME_REPO_NO_GUARD=1 可在不卸载插件的情况下关掉这条拦截。
@@ -369,6 +570,18 @@ export function apply(ctx, config) {
   if (typeof ctx.inject === 'function') {
     ctx.inject(['settings'], (child) => {
       child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
+    });
+    // 每个 agent 的 system prompt 里都会写明「你在 Home Repo 模式里、你是第几层、边界是什么」。
+    // 装配按当前 agent 的 cwd/深度实时生成，所以普通会话不会被污染，子代理也能看到自己的身份。
+    ctx.inject(['systemPrompt'], (child) => {
+      if (typeof child.systemPrompt?.context !== 'function') return;
+      child.effect(() => child.systemPrompt.context({
+        name: 'ghost-home-repo:mode',
+        order: 118,
+        interpolate: false,
+        required: false,
+        text: (context) => homeModeText(context?.agent, config),
+      }));
     });
   }
   const activation = activationMode(config);
@@ -444,3 +657,6 @@ export function apply(ctx, config) {
     };
   });
 }
+
+// 供冒烟测试直接断言内部规则；不参与运行时装配。
+export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, activationMode };
