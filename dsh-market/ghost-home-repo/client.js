@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
     // 列表行只要一句说明，完整表单留给详情页。
     function Card({ scope, remote, view }) {
       if (view === 'summary') {
-        return h('span', null, '为第二层 / 第三层分别绑定模型；绑定后子代理不能自选。');
+        return h('span', null, '为第二层 / 第三层绑定模型，并按需开启模式提示。');
       }
       return CardDetail({ scope, remote });
     }
@@ -77,7 +77,11 @@ window.__ModuleLoader__.load({
         const model = fieldOf('tier' + tier + 'Model');
         return provider && model ? provider + SEP + model : '';
       };
-      const changed = Object.keys(drafts).filter((name) => drafts[name] !== (value[name] || ''));
+      // 草稿既可能是字符串（模型选择）也可能是布尔（开关），比较时保持类型。
+      const sameValue = (next, saved) => (typeof next === 'boolean' || typeof saved === 'boolean'
+        ? next === saved
+        : next === (saved || ''));
+      const changed = Object.keys(drafts).filter((name) => !sameValue(drafts[name], value[name]));
 
       const choose = (tier, key) => {
         const index = key.indexOf(SEP);
@@ -94,9 +98,11 @@ window.__ModuleLoader__.load({
         if (changed.length === 0) return;
         setSaving(true);
         setFailed(false);
-        const ops = changed.map((name) => drafts[name] === ''
-          ? { op: 'unset', path: [name] }
-          : { op: 'set', path: [name], value: drafts[name] });
+        const ops = changed.map((name) => {
+          const next = drafts[name];
+          if (typeof next === 'boolean') return { op: 'set', path: [name], value: next };
+          return next === '' ? { op: 'unset', path: [name] } : { op: 'set', path: [name], value: next };
+        });
         let ok = false;
         try {
           ok = await scope.mutate(ops, snap.revision);
@@ -107,6 +113,10 @@ window.__ModuleLoader__.load({
         if (ok) setDrafts({});
         else setFailed(true);
       };
+
+      const announce = 'announceMode' in drafts
+        ? drafts.announceMode === true
+        : value.announceMode === true;
 
       const renderSelect = (tier) => {
         const key = currentKey(tier);
@@ -134,6 +144,19 @@ window.__ModuleLoader__.load({
           h('span', { style: labelStyle }, tier === 2 ? '第二层（执行负责人）' : '第三层（实际执行）'),
           renderSelect(tier),
         )),
+        h('div', { style: { ...row, marginTop: '0.9rem', alignItems: 'start' } },
+          h('span', { style: labelStyle }, '模式提示'),
+          h('label', { style: { display: 'flex', gap: '0.5rem', alignItems: 'flex-start', fontSize: '0.85rem', lineHeight: 1.5 } },
+            h('input', {
+              type: 'checkbox',
+              checked: announce,
+              disabled: !snap.writable || saving,
+              style: { marginTop: '0.2rem' },
+              onChange: (event) => setDrafts({ ...drafts, announceMode: event.target.checked }),
+            }),
+            h('span', null, '把「当前处于 Home Repo 模式」写进每个 agent 的 system prompt。默认关闭；关闭时模型不会被告知自己在框架里。'),
+          ),
+        ),
         catalogState === 'error'
           ? h('p', { style: { margin: '0 0 0.6rem', fontSize: '0.8rem', opacity: 0.8 } }, '模型列表读取失败，暂时无法选择。')
           : null,
