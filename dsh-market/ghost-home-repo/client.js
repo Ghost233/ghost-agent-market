@@ -20,7 +20,16 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function Card({ scope, remote }) {
+    // plugins.item 槽位会在列表行（view: summary）和详情页（view: detail）各渲染一次。
+    // 列表行只要一句说明，完整表单留给详情页。
+    function Card({ scope, remote, view }) {
+      if (view === 'summary') {
+        return h('span', null, '为第二层 / 第三层分别绑定模型；绑定后子代理不能自选。');
+      }
+      return CardDetail({ scope, remote });
+    }
+
+    function CardDetail({ scope, remote }) {
       const snap = useSnapshot(scope);
       const [options, setOptions] = React.useState([]);
       const [catalogState, setCatalogState] = React.useState('loading');
@@ -158,16 +167,15 @@ window.__ModuleLoader__.load({
               id: 'ghost-home-repo',
               order: 20,
               label: () => 'Home Repo 分层模型',
-              inject: () => {
-                let scope;
-                try {
-                  scope = ctx.configForms.get(NS);
-                } catch {
-                  scope = undefined;
-                }
-                return { scope, remote: ctx.remote };
-              },
-            }, Card));
+            }, (props) => {
+              let scope;
+              try {
+                scope = ctx.configForms.get(NS);
+              } catch {
+                scope = undefined;
+              }
+              return Card({ view: props && props.view, scope, remote: ctx.remote });
+            }));
           });
           return () => {
             if (typeof stop === 'function') stop();
