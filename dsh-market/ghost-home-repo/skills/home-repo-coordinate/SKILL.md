@@ -7,7 +7,10 @@ description: 协调跨仓库 feature：为每个仓库 issue 建隔离 worktree�
 
 Home Repo 是一个协调仓库：里面放着多个独立仓库（不是 submodule），各自有完整的 git 历史。跨仓库 feature 由一个 lead agent 统筹，每个实现任务交给一个子代理。
 
-**这个 skill 的可靠性来自两个工具，不是来自措辞。** 能机械执行的都不写在这里。
+**这个 skill 的可靠性来自工具，不是来自措辞。** 能机械执行的都不写在这里。
+
+> 日常入口：只想说一句「把这批做完」时用 `home-repo-run`；issue 归属/规范有问题时用 `home-repo-issue-audit`。
+> 本 skill 讲的是底层协议，那两个是在它之上的操作层。
 
 ## 为什么不能直接开子代理
 

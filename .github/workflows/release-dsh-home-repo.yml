@@ -48,7 +48,12 @@ jobs:
           # 先整体读出清单再逐项比对：tar 直接管道给 grep -q 时，grep 命中即退出会让
           # tar 收到 SIGPIPE（"tar: stdout: write error"），在 pipefail 下把校验变成假失败。
           listing=$(tar -tzf "$asset")
-          for f in package/index.mjs package/catalog.json package/cordis.patch.yml package/skills/home-repo-init/SKILL.md package/skills/home-repo-coordinate/SKILL.md; do
+          for f in package/index.mjs package/catalog.json package/cordis.patch.yml \
+                   package/skills/home-repo-init/SKILL.md \
+                   package/skills/home-repo-coordinate/SKILL.md \
+                   package/skills/home-repo-run/SKILL.md \
+                   package/skills/home-repo-issue-audit/SKILL.md \
+                   package/skills/home-repo-issue-audit/scripts/audit-issues.mjs; do
             grep -qxF "$f" <<<"$listing" || { echo "tgz 缺少 $f" >&2; exit 1; }
           done
           sha256sum "$asset" > SHA256SUMS

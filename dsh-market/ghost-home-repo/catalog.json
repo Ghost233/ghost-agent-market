@@ -17,6 +17,24 @@
         "userInvocable": true
       },
       "group": "home-repo"
+    },
+    {
+      "name": "home-repo-run",
+      "description": "日常入口：一句话跑一批 issue。自动做 issue 体检、按依赖分波、work_assign 派单、work_verify 核验收尾。用户只说「把这批做完」就能用。",
+      "invocation": {
+        "modelInvocable": true,
+        "userInvocable": true
+      },
+      "group": "home-repo"
+    },
+    {
+      "name": "home-repo-issue-audit",
+      "description": "校验一批 issue 是否符合 Home Repo 规范：必须建在目标子仓库、body 引用总 issue、写明验收标准。带脚本做机械检查，并给出搬迁与补写的修法。",
+      "invocation": {
+        "modelInvocable": true,
+        "userInvocable": true
+      },
+      "group": "home-repo"
     }
   ]
 }
