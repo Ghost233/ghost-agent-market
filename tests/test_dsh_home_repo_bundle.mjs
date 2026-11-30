@@ -251,6 +251,29 @@ const rootExec = { agent: { session: { header: { cwd: join(root, 'GhostNexus'), 
 assigned = await assignTool.execute({ repo: 'GhostNexus', task: 'x', shareWorktree: true, root }, rootExec);
 assert.equal(assigned.ok, false, '主 checkout 不能共享 worktree');
 
+// 回归：真实宿主里子代理的 header.cwd 是父会话 workspace（Home Repo 根），
+// worktree 只存在于 workingDirectory 服务。只读 header 会把合法共享误判成"在 Home Repo 根"。
+const wdActivations = [];
+const wdTool = workAssignTool(
+  {
+    get: (name) => (name === 'subagents'
+      ? { startActivation: async (opts) => { wdActivations.push(opts); return { name: opts.name ?? 'child' }; } }
+      : name === 'workingDirectory'
+        ? { ensure: async (owner) => (owner === realL2 ? l2dir : root) }
+        : undefined),
+  },
+  { activation: 'always', tier2Provider: 'p2', tier2Model: 'm2', tier3Provider: 'p3', tier3Model: 'm3' },
+);
+const realL2 = { session: { header: { cwd: root, delegationDepth: 1 } } };
+assigned = await wdTool.execute({ repo: 'GhostNexus', task: '写测试', shareWorktree: true, name: 'task-wd', root }, { agent: realL2 });
+assert.equal(assigned.ok, true, 'header.cwd 是根时仍认 workingDirectory 里的 worktree: ' + JSON.stringify(assigned));
+assert.equal(wdActivations[0].cwd, l2dir, '共享目录取 workingDirectory 的真实 worktree');
+assert.deepEqual(wdActivations[0].agentOptions, { provider: 'p3', model: 'm3' }, '深度仍按 header 的 delegationDepth 走第三层');
+
+const wdRootExec = { agent: { session: { header: { cwd: root, delegationDepth: 0 } } } };
+assigned = await wdTool.execute({ repo: 'GhostNexus', task: 'x', shareWorktree: true, root }, wdRootExec);
+assert.equal(assigned.ok, false, '根会话即使 header.cwd 与 workingDirectory 同值也不能共享');
+
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 
 // 显式关闭 watcher 并退出：Linux 上 fs.watch 递归监听可用且可能拖住事件循环，
