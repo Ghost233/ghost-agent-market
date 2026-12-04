@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>PR 审查图 · 注册校验</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f3f6fa;
+      --panel: #fff;
+      --ink: #182436;
+      --muted: #4a5a70;
+      --line: #d3dce8;
+      --accent: #1753a6;
+      --rose-ink: #9a2144;
+      --rose-bg: #fff0f4;
+      --amber-ink: #764900;
+      --amber-bg: #fff4d2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #101724;
+        --panel: #192335;
+        --ink: #e7edf6;
+        --muted: #aebcd0;
+        --line: #3a4a61;
+        --accent: #a1c6ff;
+        --rose-ink: #ffafc0;
+        --rose-bg: #4b2339;
+        --amber-ink: #ffdc8e;
+        --amber-bg: #44341a;
+      }
+    }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--ink);
+      font: 1rem/1.6 system-ui, sans-serif;
+      overflow-wrap: anywhere;
+    }
+    main { max-inline-size: 68rem; margin-inline: auto; padding: clamp(1rem, 4vw, 3rem); }
+    h1, h2, h3 { margin-block: 0; line-height: 1.25; }
+    h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); }
+    h2 { font-size: 1.25rem; margin-block-end: .75rem; }
+    h3 { font-size: 1.1rem; }
+    section { margin-block-start: 2rem; }
+    p { margin-block: .5rem 0; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .meta { color: var(--muted); }
+    .panel { padding: 1.125rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--panel); }
+    .panel + .panel { margin-block-start: .75rem; }
+    .status {
+      display: inline-block;
+      padding: .1rem .5rem;
+      border-radius: .375rem;
+      margin-block-end: .5rem;
+      font-weight: 650;
+      font-size: .875rem;
+    }
+    .status[data-status="difference"] { background: var(--rose-bg); color: var(--rose-ink); }
+    .status[data-status="pending"] { background: var(--amber-bg); color: var(--amber-ink); }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem .875rem; margin-block-end: 0; }
+    dt { font-weight: 650; }
+    dd { margin: 0; }
+    .views { margin-block-start: .75rem; }
+    .views details { border-block-start: 1px solid var(--line); scroll-margin-block-start: 1rem; }
+    .views summary { padding-block: .6rem; cursor: pointer; font-weight: 650; }
+    .views summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .views summary .meta { font-weight: 400; }
+    .views iframe {
+      display: block;
+      inline-size: 100%;
+      block-size: max(32rem, 76vh);
+      box-sizing: border-box;
+      border: 1px solid var(--line);
+      border-radius: .5rem;
+      margin-block-end: .75rem;
+      background: var(--background);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>PR 审查图 · 注册校验</h1>
+      <p class="meta">示例 · 注册邮箱校验与账号规则</p>
+    </header>
+    <section aria-labelledby="differences">
+      <h2 id="differences">关键差异</h2>
+      <article class="panel">
+        <span class="status" data-status="difference">规格外</span>
+        <h3>大写账号在校验阶段被拒绝</h3>
+        <dl>
+          <dt>触发条件</dt><dd>账号为 <code>Alice01</code>，密码和邮箱均有效。</dd>
+          <dt>目标</dt><dd>通过校验并写入 <code>Alice01</code>。</dd>
+          <dt>实际</dt><dd>返回账号格式错误，账号未写入。</dd>
+          <dt>证据</dt><dd><a href="#registration-actual">注册校验的实际路径</a> · 示例数据</dd>
+        </dl>
+      </article>
+    </section>
+    <section aria-labelledby="modules">
+      <h2 id="modules">模块详图</h2>
+      <article class="panel">
+        <h3>注册校验</h3>
+        <div class="views">
+          <details id="registration-before" name="registration">
+            <summary>现状<span class="meta"> · 原有校验</span></summary>
+            <iframe title="注册校验 · 现状" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" data-archify="registration-before.html"></iframe>
+          </details>
+          <details id="registration-target" name="registration">
+            <summary>目标<span class="meta"> · 增加邮箱校验</span></summary>
+            <iframe title="注册校验 · 目标" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" data-archify="registration-target.html"></iframe>
+          </details>
+          <details id="registration-actual" name="registration" open>
+            <summary>实际<span class="meta"> · 大写被拒绝</span></summary>
+            <iframe title="注册校验 · 实际" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" data-archify="registration-actual.html"></iframe>
+          </details>
+        </div>
+      </article>
+    </section>
+  </main>
+  <!-- ARCHIFY_PAYLOAD -->
+  <script>
+    const payload = document.getElementById("archify-payload");
+    const diagrams = payload ? JSON.parse(payload.textContent) : {};
+
+    async function showDiagram(view) {
+      const frame = view.querySelector("iframe[data-archify]");
+      if (!view.open || !frame || frame.dataset.loading || frame.hasAttribute("srcdoc")) return;
+      frame.dataset.loading = "true";
+
+      try {
+        const encoded = diagrams[frame.dataset.archify];
+        if (!encoded) throw new Error("Missing diagram payload");
+        const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+        frame.srcdoc = await new Response(stream).text();
+      } catch (error) {
+        frame.srcdoc = "<p lang=zh-CN>详图无法加载。请检查本文件是否已打包，并使用支持 gzip 解压的浏览器。</p>";
+      } finally {
+        delete frame.dataset.loading;
+      }
+    }
+
+    function openLinkedView() {
+      const view = document.getElementById(location.hash.slice(1));
+      if (view instanceof HTMLDetailsElement) view.open = true;
+    }
+
+    for (const view of document.querySelectorAll(".views details")) {
+      view.addEventListener("toggle", () => showDiagram(view));
+      showDiagram(view);
+    }
+    openLinkedView();
+    window.addEventListener("hashchange", openLinkedView);
+  </script>
+</body>
+</html>

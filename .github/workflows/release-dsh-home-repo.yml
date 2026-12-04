@@ -61,6 +61,17 @@ jobs:
                    package/skills/home-repo-spec-delivery/references/simplify-design.md \
                    package/skills/home-repo-wrap-up/SKILL.md \
                    package/skills/home-repo-wrap-up/scripts/wrap-up.mjs \
+                   package/skills/check-pr-review-cf/SKILL.md \
+                   package/skills/pr-review-diagrams/SKILL.md \
+                   package/skills/pr-review-diagrams/templates/ARCHIFY.md \
+                   package/skills/pr-review-diagrams/templates/PAGES.md \
+                   package/skills/pr-review-diagrams/templates/PROMPT.md \
+                   package/skills/pr-review-diagrams/templates/archify-runtime.mjs \
+                   package/skills/pr-review-diagrams/templates/index.html \
+                   package/skills/pr-review-diagrams/templates/pack-review.mjs \
+                   package/skills/pr-review-diagrams/templates/pages-preview.mjs \
+                   package/skills/pr-review-diagrams/templates/review.workflow.json \
+                   package/skills/pr-review-diagrams/vendor/archify.zip \
                    package/skills/home-repo-issue-audit/scripts/audit-issues.mjs; do
             grep -qxF "$f" <<<"$listing" || { echo "tgz 缺少 $f" >&2; exit 1; }
           done

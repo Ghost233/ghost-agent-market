@@ -51,7 +51,13 @@ assert.ok(names.includes('home-repo-run'), '日常入口 skill 注册');
 assert.ok(names.includes('home-repo-issue-audit'), 'issue 体检 skill 注册');
 assert.ok(names.includes('home-repo-spec-delivery'), '第二层交付模式 skill 注册');
 assert.ok(names.includes('home-repo-wrap-up'), '收尾检查 skill 注册');
-assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 6, 'catalog 与 skills 目录一致（6 个内置 skill）');
+assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 8, 'catalog 提供 8 个内置 skill');
+for (const [name, modelInvocable] of [['pr-review-diagrams', true], ['check-pr-review-cf', false]]) {
+  const candidate = list.find(c => c.name === name);
+  assert.ok(candidate, `发现 ${name}`);
+  const skill = await provider.get(candidate, { cwd: root });
+  assert.deepEqual(skill.invocation, { modelInvocable, userInvocable: true });
+}
 // 描述带仓库标签，rank 区分 .dsh/.agents
 const nexus = list.find((c) => c.name === 'ghostnexus-deploy-release');
 assert.equal(nexus.description, '[GhostNexus] 发布 Nexus 到生产环境');

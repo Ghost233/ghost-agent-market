@@ -18,6 +18,9 @@ Home Repo 是一个统一的 git 仓库，用于：
 - **home-repo-spec-delivery**。第二层交付入口，使用现有 worktree 和派单权限执行 `spec-delivery`。独立安装时可使用随包的同源交付与简化正文。
 - **home-repo-wrap-up**：收尾检查。只查本批任务的五道闸门（开发需求、PR 合并、未提交、issue 关闭、会话归档），任何一项 FAIL 都不能说「做完了」
 
+- **pr-review-diagrams** 生成自包含的 PR 审查图 HTML，支持内置 Archify 和可选的 Cloudflare Pages 预览。
+- **check-pr-review-cf** 手动检查本机 Pages 部署凭据的配置状态。
+
 ## 子仓库 Skill 发现
 
 插件注册的动态 Provider 会在每次编目时扫描会话工作目录的**一层子目录**，
@@ -40,7 +43,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 在 DSH profile 的 `package.json` 中加入依赖（指向 GitHub release 资产）：
 
 ```json
-"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.3.4/dsh-ghost-home-repo-0.3.4.tgz"
+"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.3.6/dsh-ghost-home-repo-0.3.6.tgz"
 ```
 
 并把 `"dsh-ghost-home-repo"` 加入 `dsh.profile.bundles`，然后 `pnpm install` 并重启 DSH。

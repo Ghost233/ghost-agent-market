@@ -53,6 +53,24 @@
         "userInvocable": true
       },
       "group": "home-repo"
+    },
+    {
+      "name": "pr-review-diagrams",
+      "description": "创建 PR 或更新审查候选时在本地生成并交付 Archify 审查图。也用于开工前的规格预览。",
+      "invocation": {
+        "modelInvocable": true,
+        "userInvocable": true
+      },
+      "group": "home-repo"
+    },
+    {
+      "name": "check-pr-review-cf",
+      "description": "检查 PR 审查图所用的 Cloudflare Pages API Token 和 Account ID 是否已配置。",
+      "invocation": {
+        "modelInvocable": false,
+        "userInvocable": true
+      },
+      "group": "home-repo"
     }
   ]
 }
