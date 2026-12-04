@@ -51,7 +51,9 @@ node <skill目录>/scripts/wrap-up.mjs --root <home> --issues "..." --json
 
 不给清单会直接报错退出——这是有意的，避免变成全库扫描。
 
-退出码：0 = 五道闸门全绿可归档；1 = 有阻塞项；2 = 参数/环境错误。
+退出码：0 = 无 FAIL（可能含 WARN）；1 = 有阻塞项；2 = 参数/环境错误。
+
+进入清理前，用同一参数和 `--json` 保存本次报告，再运行 [闸门检查器](../home-repo-cleanup-worktrees/scripts/check-gates.mjs) 的 `node <脚本路径> <报告路径>`。该脚本要求五道闸门均为 OK；原检查退出码 0 也可能含 WARN。报告过期、WARN、FAIL 或未知时，先处理对应问题并重新检查。
 
 ## GitHub 账号
 
@@ -78,11 +80,9 @@ node <skill目录>/scripts/wrap-up.mjs --root <home> --issues "..." --json
 | 空跑（0 提交 0 改动） | 这个任务没做，重新派或退回 |
 | 找不到对应分支 | 要么任务没开工，要么 worktree 已清理但 issue 没关；查清楚再下结论 |
 
-## 归档前最后三件事
+## 检查通过后的清理
 
-1. 本批 worktree 该删的删掉（`git worktree remove`），分支确认已合并再 `-d`
-2. 报告/文档类产物确认已入库，别只留在被 gitignore 的目录里
-3. 总 issue 的 task list 勾完
+确认报告与文档等产物已归档、总 issue 的 task list 已更新。五道闸门均为 OK 后，通过当前宿主支持的方式调用 `home-repo-cleanup-worktrees`，传入同一份新报告、本批清单以及本会话的 worktree 和分支归属证据。清理技能逐项复核后执行并汇报。用户明确要求仅检查时，保留结果，不触发清理。
 
 ## 不要做
 

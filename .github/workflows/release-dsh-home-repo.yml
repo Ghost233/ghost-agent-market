@@ -61,6 +61,8 @@ jobs:
                    package/skills/home-repo-spec-delivery/references/simplify-design.md \
                    package/skills/home-repo-wrap-up/SKILL.md \
                    package/skills/home-repo-wrap-up/scripts/wrap-up.mjs \
+                   package/skills/home-repo-cleanup-worktrees/SKILL.md \
+                   package/skills/home-repo-cleanup-worktrees/scripts/check-gates.mjs \
                    package/skills/check-pr-review-cf/SKILL.md \
                    package/skills/pr-review-diagrams/SKILL.md \
                    package/skills/pr-review-diagrams/templates/ARCHIFY.md \

@@ -71,6 +71,15 @@
         "userInvocable": true
       },
       "group": "home-repo"
+    },
+    {
+      "name": "home-repo-cleanup-worktrees",
+      "description": "Home Repo 收尾检查通过后，清理当前任务所属且已安全交付的 worktree 和分支。",
+      "invocation": {
+        "modelInvocable": true,
+        "userInvocable": true
+      },
+      "group": "home-repo"
     }
   ]
 }

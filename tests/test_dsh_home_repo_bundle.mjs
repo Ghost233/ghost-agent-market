@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { gunzipSync } from 'node:zlib';
@@ -45,14 +45,15 @@ assert.ok(names.includes('ghostnexus-deploy-release'), '发现 GhostNexus 的 de
 assert.ok(names.includes('ghostmodeldeck-deploy-release'), '发现 GhostModelDeck 的同名 deploy-release');
 assert.ok(names.includes('ghost-codexsentinel-lint'), '特殊字符目录名归一化');
 // 排除规则
-assert.ok(!names.some((n) => n.includes('worktrees') || n.endsWith('-x')), '排除 worktrees/node_modules/隐藏目录');
+assert.ok(!list.some((c) => c.source !== 'bundled' && (c.name.includes('worktrees') || c.name.endsWith('-x'))), '排除 worktrees/node_modules/隐藏目录');
 // 内置 skill 保留
 assert.ok(names.includes('home-repo-init') && names.includes('home-repo-coordinate'), '内置 skill 保留');
 assert.ok(names.includes('home-repo-run'), '日常入口 skill 注册');
 assert.ok(names.includes('home-repo-issue-audit'), 'issue 体检 skill 注册');
 assert.ok(names.includes('home-repo-spec-delivery'), '第二层交付模式 skill 注册');
 assert.ok(names.includes('home-repo-wrap-up'), '收尾检查 skill 注册');
-assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 8, 'catalog 提供 8 个内置 skill');
+assert.ok(names.includes('home-repo-cleanup-worktrees'), '任务清理 skill 注册');
+assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 9, 'catalog 提供 9 个内置 skill');
 for (const [name, modelInvocable] of [['pr-review-diagrams', true], ['check-pr-review-cf', false]]) {
   const candidate = list.find(c => c.name === name);
   assert.ok(candidate, `发现 ${name}`);
@@ -60,6 +61,54 @@ for (const [name, modelInvocable] of [['pr-review-diagrams', true], ['check-pr-r
   assert.deepEqual(skill.invocation, { modelInvocable, userInvocable: true });
 }
 const reviewSkill = await provider.get(list.find(c => c.name === 'pr-review-diagrams'), { cwd: root });
+const cleanupSkill = await provider.get(list.find(c => c.name === 'home-repo-cleanup-worktrees'), { cwd: root });
+assert.deepEqual(cleanupSkill.invocation, { modelInvocable: true, userInvocable: true });
+const gateChecker = join(cleanupSkill.resourceBase.path, 'scripts/check-gates.mjs');
+const gateReport = join(root, 'cleanup-gates.json');
+const cleanReport = { root, tasks: [{ repo: 'GhostNexus', issue: 1 }], gates: { 1: [{ sev: 'OK' }], 2: [{ sev: 'OK' }], 3: [], 4: [{ sev: 'OK' }], 5: [{ sev: 'OK' }] } };
+function checkCleanupGates(report) {
+  writeFileSync(gateReport, JSON.stringify(report));
+  return spawnSync(process.execPath, [gateChecker, gateReport], { encoding: 'utf8' });
+}
+assert.equal(checkCleanupGates(cleanReport).status, 0, '五道闸门全通过才允许进入清理');
+for (const sev of ['WARN', 'FAIL']) {
+  const report = structuredClone(cleanReport);
+  report.gates[3].push({ sev });
+  assert.equal(checkCleanupGates(report).status, 1, `${sev} 必须阻止自动清理`);
+}
+for (const report of [{ ...cleanReport, tasks: [] }, { ...cleanReport, gates: { 1: [] } }, { ...cleanReport, gates: { ...cleanReport.gates, 4: [{ sev: 'UNKNOWN' }] } }]) {
+  assert.equal(checkCleanupGates(report).status, 2, '缺少任务、闸门或状态未知时不可清理');
+}
+const wrapSkill = await provider.get(list.find(c => c.name === 'home-repo-wrap-up'), { cwd: root });
+assert.match(wrapSkill.content, /home-repo-cleanup-worktrees/);
+// 实际 wrap-up 在 issue 未关时可能退出 0 并返回 WARN；清理门禁必须阻止。
+const wrapHome = join(root, "wrap-cleanup-integration");
+const wrapRepo = join(wrapHome, "FixtureRepo");
+const wrapBin = join(root, "wrap-gh-bin");
+mkdirSync(wrapRepo, { recursive: true });
+mkdirSync(wrapBin);
+const fixtureGit = (...args) => execFileSync("git", ["-C", wrapRepo, ...args], { stdio: "ignore" });
+fixtureGit("init", "-q", "-b", "main");
+fixtureGit("config", "user.name", "Fixture");
+fixtureGit("config", "user.email", "fixture@example.invalid");
+writeFileSync(join(wrapRepo, "README.md"), "fixture");
+fixtureGit("add", "README.md");
+fixtureGit("commit", "-q", "-m", "fixture");
+fixtureGit("remote", "add", "origin", "https://github.com/example/fixture.git");
+fixtureGit("update-ref", "refs/remotes/origin/main", "HEAD");
+fixtureGit("update-ref", "refs/remotes/origin/issue/101-example", "HEAD");
+const wrapWorktree = join(wrapHome, "fixture-worktree");
+fixtureGit("worktree", "add", "-q", "-b", "issue/101-example", wrapWorktree);
+writeFileSync(join(wrapBin, "gh"), ["#!/usr/bin/env node",
+  "console.log(JSON.stringify({state: process.env.WRAP_TEST_ISSUE, title: 'fixture'}));", ""].join("\n"), { mode: 0o700 });
+const cleanupWrapScript = join(wrapSkill.resourceBase.path, "scripts/wrap-up.mjs");
+for (const [issueState, expectedGate] of [["OPEN", 1], ["CLOSED", 0]]) {
+  const result = spawnSync(process.execPath, [cleanupWrapScript, "--root", wrapHome, "--issues", "FixtureRepo#101", "--json"], {
+    encoding: "utf8", env: { ...process.env, PATH: `${wrapBin}:${process.env.PATH}`, WRAP_TEST_ISSUE: issueState },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(checkCleanupGates(JSON.parse(result.stdout)).status, expectedGate, `真实收尾报告 ${issueState} 的清理门禁`);
+}
 const reviewTemplates = join(reviewSkill.resourceBase.path, 'templates');
 const reviewIndex = readFileSync(join(reviewTemplates, 'index.html'), 'utf8');
 const embeds = [...reviewIndex.matchAll(/data-archify="([^"]+)"/g)].map(m => m[1]);
