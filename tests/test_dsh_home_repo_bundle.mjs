@@ -50,7 +50,8 @@ assert.ok(names.includes('home-repo-init') && names.includes('home-repo-coordina
 assert.ok(names.includes('home-repo-run'), '日常入口 skill 注册');
 assert.ok(names.includes('home-repo-issue-audit'), 'issue 体检 skill 注册');
 assert.ok(names.includes('home-repo-spec-delivery'), '第二层交付模式 skill 注册');
-assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 5, 'catalog 与 skills 目录一致（5 个内置 skill）');
+assert.ok(names.includes('home-repo-wrap-up'), '收尾检查 skill 注册');
+assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 6, 'catalog 与 skills 目录一致（6 个内置 skill）');
 // 描述带仓库标签，rank 区分 .dsh/.agents
 const nexus = list.find((c) => c.name === 'ghostnexus-deploy-release');
 assert.equal(nexus.description, '[GhostNexus] 发布 Nexus 到生产环境');
@@ -292,6 +293,76 @@ const wdRootExec = { agent: { session: { header: { cwd: root, delegationDepth: 0
 assigned = await wdTool.execute({ repo: 'GhostNexus', task: 'x', shareWorktree: true, root }, wdRootExec);
 assert.equal(assigned.ok, false, '根会话即使 header.cwd 与 workingDirectory 同值也不能共享');
 
+
+// ---------- wrap-up：五道闸门 ----------
+const wrapScript = fileURLToPath(new URL('../dsh-market/ghost-home-repo/skills/home-repo-wrap-up/scripts/wrap-up.mjs', import.meta.url));
+
+/** 造一个只有 git 的小仓库，返回它的目录。 */
+const makeRepo = (name, branch = 'main') => {
+  const dir = join(root, name);
+  mkdirSync(dir, { recursive: true });
+  const git = (...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', branch);
+  git('config', 'user.name', 'Ghost233');
+  git('config', 'user.email', 'only.yesc@gmail.com');
+  writeFileSync(join(dir, 'README.md'), 'x\n');
+  git('add', '-A');
+  git('commit', '-qm', 'init');
+  // 用本地 ref 冒充 origin：脚本只看 refs/remotes/origin/<base>
+  git('update-ref', 'refs/remotes/origin/' + branch, 'HEAD');
+  return dir;
+};
+
+const runWrap = (rootDir, extra = []) => {
+  try {
+    const stdout = execFileSync(process.execPath, [wrapScript, '--root', rootDir, ...extra], { encoding: 'utf8' });
+    return { code: 0, stdout };
+  } catch (error) {
+    return { code: error.status, stdout: String(error.stdout ?? '') + String(error.stderr ?? '') };
+  }
+};
+
+// 干净仓库：主检出无改动、没有任务分支 -> 五道闸门全绿
+const cleanHome = join(root, 'clean-home');
+mkdirSync(cleanHome, { recursive: true });
+makeRepo('clean-home/RepoClean');
+const cleanWrap = runWrap(cleanHome);
+assert.equal(cleanWrap.code, 0, '干净工作区通过收尾检查: ' + cleanWrap.stdout);
+assert.ok(cleanWrap.stdout.includes('可以归档'), '全绿时结论是可归档');
+
+// 脏主检出 + 未合并分支 -> 未提交与 PR 闸门必须 FAIL
+const dirtyHome = join(root, 'dirty-home');
+mkdirSync(dirtyHome, { recursive: true });
+const dirtyRepo = makeRepo('dirty-home/RepoDirty');
+const gitDirty = (...a) => execFileSync('git', ['-C', dirtyRepo, ...a], { encoding: 'utf8' }).trim();
+gitDirty('checkout', '-qb', 'issue/7-thing');
+writeFileSync(join(dirtyRepo, 'work.txt'), 'y\n');
+gitDirty('add', '-A');
+gitDirty('commit', '-qm', 'work');
+writeFileSync(join(dirtyRepo, 'uncommitted.txt'), 'z\n');
+const dirtyWrap = runWrap(dirtyHome);
+assert.equal(dirtyWrap.code, 1, '有未提交/未合并时退出码为 1');
+assert.ok(dirtyWrap.stdout.includes('本地未提交改动  [FAIL]'), '未提交闸门 FAIL');
+assert.ok(dirtyWrap.stdout.includes('PR 合并状态  [FAIL]'), '未合并闸门 FAIL');
+assert.ok(dirtyWrap.stdout.includes('会话归档  [FAIL]'), '有阻塞项时不能归档');
+
+// 已推送并合并的分支 -> PR 与归档闸门放行
+const mergedHome = join(root, 'merged-home');
+mkdirSync(mergedHome, { recursive: true });
+const mergedRepo = makeRepo('merged-home/RepoMerged');
+const gitMerged = (...a) => execFileSync('git', ['-C', mergedRepo, ...a], { encoding: 'utf8' }).trim();
+gitMerged('checkout', '-qb', 'issue/8-done');
+writeFileSync(join(mergedRepo, 'done.txt'), 'v\n');
+gitMerged('add', '-A');
+gitMerged('commit', '-qm', 'done');
+const doneSha = gitMerged('rev-parse', 'HEAD');
+gitMerged('update-ref', 'refs/remotes/origin/issue/8-done', doneSha);
+gitMerged('checkout', '-q', 'main');
+gitMerged('merge', '-q', '--ff-only', 'issue/8-done');
+gitMerged('update-ref', 'refs/remotes/origin/main', 'HEAD');
+const mergedWrap = runWrap(mergedHome);
+assert.ok(!mergedWrap.stdout.includes('分支未并入 origin/main'), '已合并分支不再报未合并: ' + mergedWrap.stdout);
+assert.ok(mergedWrap.stdout.includes('已并入 origin/main'), '已合并分支判 OK');
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 
 // 显式关闭 watcher 并退出：Linux 上 fs.watch 递归监听可用且可能拖住事件循环，
