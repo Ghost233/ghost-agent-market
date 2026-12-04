@@ -16,7 +16,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 - **home-repo-run**：日常入口。一句「把这批做完」，自动体检 → 分波 → 派单 → 核验 → 汇报
 - **home-repo-issue-audit**：issue 规范与体检。归属/总 issue 引用/验收标准，带 `scripts/audit-issues.mjs`
 - **home-repo-spec-delivery**：第二层的交付模式。在自己的 worktree 里拆子任务、并行第三层、只读审查、汇总回报
-- **home-repo-wrap-up**：收尾检查。五道闸门核对开发需求、PR 合并、未提交、issue 关闭、会话归档，任何一项 FAIL 都不能说「做完了」
+- **home-repo-wrap-up**：收尾检查。只查本批任务的五道闸门（开发需求、PR 合并、未提交、issue 关闭、会话归档），任何一项 FAIL 都不能说「做完了」
 
 ## 子仓库 Skill 发现
 
@@ -40,7 +40,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 在 DSH profile 的 `package.json` 中加入依赖（指向 GitHub release 资产）：
 
 ```json
-"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.3.2/dsh-ghost-home-repo-0.3.2.tgz"
+"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.3.3/dsh-ghost-home-repo-0.3.3.tgz"
 ```
 
 并把 `"dsh-ghost-home-repo"` 加入 `dsh.profile.bundles`，然后 `pnpm install` 并重启 DSH。

@@ -322,34 +322,49 @@ const runWrap = (rootDir, extra = []) => {
   }
 };
 
-// 干净仓库：主检出无改动、没有任务分支 -> 五道闸门全绿
-const cleanHome = join(root, 'clean-home');
-mkdirSync(cleanHome, { recursive: true });
-makeRepo('clean-home/RepoClean');
-const cleanWrap = runWrap(cleanHome);
-assert.equal(cleanWrap.code, 0, '干净工作区通过收尾检查: ' + cleanWrap.stdout);
-assert.ok(cleanWrap.stdout.includes('可以归档'), '全绿时结论是可归档');
+// 只查本批任务：不在清单里的仓库即使又脏又没推，也不能进结论
+const scopedHome = join(root, 'scoped-home');
+mkdirSync(scopedHome, { recursive: true });
+const scopedRepo = makeRepo('scoped-home/RepoInScope');
+const gitScoped = (...a) => execFileSync('git', ['-C', scopedRepo, ...a], { encoding: 'utf8' }).trim();
+const scopedWt = join(root, 'scoped-wt');
+gitScoped('worktree', 'add', '-q', scopedWt, '-b', 'issue/11-in-scope');
+writeFileSync(join(scopedWt, 'a.txt'), 'a\n');
+execFileSync('git', ['-C', scopedWt, 'add', '-A']);
+execFileSync('git', ['-C', scopedWt, 'commit', '-qm', 'a']);
+const scopedSha = execFileSync('git', ['-C', scopedWt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+gitScoped('update-ref', 'refs/remotes/origin/issue/11-in-scope', scopedSha);
+gitScoped('merge', '-q', '--ff-only', 'issue/11-in-scope');
+gitScoped('update-ref', 'refs/remotes/origin/main', 'HEAD');
+// 另一个仓库：脏、有未推送分支，但不在清单里
+const otherRepo = makeRepo('scoped-home/RepoOutOfScope');
+const gitOther = (...a) => execFileSync('git', ['-C', otherRepo, ...a], { encoding: 'utf8' }).trim();
+gitOther('worktree', 'add', '-q', join(root, 'other-wt'), '-b', 'issue/99-other');
+writeFileSync(join(root, 'other-wt', 'junk.txt'), 'junk\n');
+const scopedWrap = runWrap(scopedHome, ['--issues', 'RepoInScope#11']);
+assert.equal(scopedWrap.code, 0, '本批任务全绿时退出码为 0: ' + scopedWrap.stdout);
+assert.ok(scopedWrap.stdout.includes('可以归档'), '本批任务全绿时结论是可归档');
+assert.ok(!scopedWrap.stdout.includes('RepoOutOfScope'), '清单外的仓库不进结论（不做全库体检）');
+assert.ok(scopedWrap.stdout.includes('本批 1 个任务'), '报告标明只查本批');
 
-// 脏主检出 + 未推送未合并的任务 worktree -> 未提交与 PR 闸门必须 FAIL
+// 任务分支未推送、未合并、还有未提交 -> 2/3/5 闸门必须 FAIL
 const dirtyHome = join(root, 'dirty-home');
 mkdirSync(dirtyHome, { recursive: true });
 const dirtyRepo = makeRepo('dirty-home/RepoDirty');
 const gitDirty = (...a) => execFileSync('git', ['-C', dirtyRepo, ...a], { encoding: 'utf8' }).trim();
-// 任务分支必须是独立 worktree：主检出上的分支不算任务分支，闸门会跳过它。
 const dirtyWt = join(root, 'dirty-wt');
 gitDirty('worktree', 'add', '-q', dirtyWt, '-b', 'issue/7-thing');
 writeFileSync(join(dirtyWt, 'work.txt'), 'y\n');
 execFileSync('git', ['-C', dirtyWt, 'add', '-A']);
 execFileSync('git', ['-C', dirtyWt, 'commit', '-qm', 'work']);
 writeFileSync(join(dirtyWt, 'uncommitted.txt'), 'z\n');
-const dirtyWrap = runWrap(dirtyHome);
+const dirtyWrap = runWrap(dirtyHome, ['--issues', 'RepoDirty#7']);
 assert.equal(dirtyWrap.code, 1, '有未提交/未合并时退出码为 1');
 assert.ok(dirtyWrap.stdout.includes('本地未提交改动  [FAIL]'), '未提交闸门 FAIL');
 assert.ok(dirtyWrap.stdout.includes('PR 合并状态  [FAIL]'), '未合并闸门 FAIL');
 assert.ok(dirtyWrap.stdout.includes('会话归档  [FAIL]'), '有阻塞项时不能归档');
 
-// 已推送并合并的分支 -> PR 与归档闸门放行
-// 分支要留在 linked worktree 里才算「任务分支」；主检出上的分支闸门会跳过。
+// 已推送并合并的分支 -> 2/5 闸门放行
 const mergedHome = join(root, 'merged-home');
 mkdirSync(mergedHome, { recursive: true });
 const mergedRepo = makeRepo('merged-home/RepoMerged');
@@ -363,9 +378,15 @@ const doneSha = execFileSync('git', ['-C', mergedWt, 'rev-parse', 'HEAD'], { enc
 gitMerged('update-ref', 'refs/remotes/origin/issue/8-done', doneSha);
 gitMerged('merge', '-q', '--ff-only', 'issue/8-done');
 gitMerged('update-ref', 'refs/remotes/origin/main', 'HEAD');
-const mergedWrap = runWrap(mergedHome);
+const mergedWrap = runWrap(mergedHome, ['--issues', 'RepoMerged#8']);
 assert.ok(!mergedWrap.stdout.includes('分支未并入 origin/main'), '已合并分支不再报未合并: ' + mergedWrap.stdout);
 assert.ok(mergedWrap.stdout.includes('已并入 origin/main'), '已合并分支判 OK: ' + mergedWrap.stdout);
+assert.ok(mergedWrap.stdout.includes('会话归档  [OK]'), '已推送并合并时可以归档: ' + mergedWrap.stdout);
+
+// 不给清单 -> 直接报错，不允许退化成全库扫描
+const noPlan = runWrap(mergedHome);
+assert.equal(noPlan.code, 2, '不给清单时退出码为 2');
+assert.ok(noPlan.stdout.includes('只查本批任务'), '报错说明为什么不给清单就不跑: ' + noPlan.stdout);
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 
 // 显式关闭 watcher 并退出：Linux 上 fs.watch 递归监听可用且可能拖住事件循环，

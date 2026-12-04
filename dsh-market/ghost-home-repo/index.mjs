@@ -276,6 +276,34 @@ const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const ORIGIN_GIT = /^git@github\.com:/;
 const ORIGIN_HTTPS = /^https:\/\/github\.com\//;
 
+// 一个 Home Repo 底下常有不同 GitHub 账号的仓库（Conso 系属于 Charlotte-765，
+// 而宿主 gh 默认登录 Ghost233）。仓库根或 Home Repo 根写一行 .ghswitch 声明账号，
+// 这里据此换 token；读不到就用宿主环境，行为和以前一致。
+const ghEnvCache = new Map();
+
+function readGhSwitch(dir) {
+  const file = join(dir, '.ghswitch');
+  if (!existsSync(file)) return '';
+  try {
+    const line = readFileSync(file, 'utf8').split(/\r?\n/).map((s) => s.trim()).find((s) => s && !s.startsWith('#'));
+    return line ?? '';
+  } catch {
+    return '';
+  }
+}
+
+async function ghEnvFor(...dirs) {
+  const account = dirs.map(readGhSwitch).find(Boolean) ?? '';
+  if (!account) return SCRIPT_ENV;
+  if (!ghEnvCache.has(account)) {
+    const token = await execFileAsync('gh', ['auth', 'token', '--user', account], { env: SCRIPT_ENV, timeout: 30000 })
+      .then((r) => r.stdout.trim())
+      .catch(() => '');
+    ghEnvCache.set(account, token ? { ...SCRIPT_ENV, GH_TOKEN: token } : SCRIPT_ENV);
+  }
+  return ghEnvCache.get(account);
+}
+
 /** 解析某个目录 origin 指向的 <owner>/<repo>；解析不出来返回空串。 */
 async function repoSlugOf(dir) {
   const remote = await execFileAsync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { env: SCRIPT_ENV })
@@ -287,8 +315,9 @@ async function repoSlugOf(dir) {
 async function ghIssue(repo, issue, cwd) {
   const slug = await repoSlugOf(cwd);
   if (!slug) throw new Error(`无法从 ${cwd} 的 origin 解析出 <owner>/<repo>`);
+  const env = await ghEnvFor(cwd);
   const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', slug, '--json', 'title,body'], {
-    env: SCRIPT_ENV, timeout: 60000, maxBuffer: 8 << 20,
+    env, timeout: 60000, maxBuffer: 8 << 20,
   });
   const parsed = JSON.parse(raw.stdout);
   return { slug, title: parsed.title ?? '', body: parsed.body ?? '' };
@@ -300,8 +329,9 @@ async function issueOwnershipHint(root, repo, issue) {
   try {
     const homeSlug = await repoSlugOf(root);
     if (!homeSlug) return '';
+    const env = await ghEnvFor(root);
     const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', homeSlug, '--json', 'title,number'], {
-      env: SCRIPT_ENV, timeout: 60000, maxBuffer: 8 << 20,
+      env, timeout: 60000, maxBuffer: 8 << 20,
     });
     const found = JSON.parse(raw.stdout);
     return [
@@ -610,9 +640,10 @@ function workIssueTool(ctx) {
       if (args.homeIssue !== undefined && args.homeIssue !== null && String(args.homeIssue).trim() !== '') {
         const homeSlug = await repoSlugOf(root);
         if (!homeSlug) return { ok: false, error: '给了 homeIssue，但 Home Repo 的 origin 解析不出 <owner>/<repo>' };
+        const env = await ghEnvFor(root);
         try {
           const raw = await execFileAsync('gh', ['issue', 'view', String(args.homeIssue), '--repo', homeSlug, '--json', 'number'], {
-            env: SCRIPT_ENV, timeout: 60000, maxBuffer: 8 << 20,
+            env, timeout: 60000, maxBuffer: 8 << 20,
           });
           const found = JSON.parse(raw.stdout);
           linked = `关联 Home Repo 总 issue #${found.number ?? args.homeIssue}`;
@@ -629,7 +660,7 @@ function workIssueTool(ctx) {
         if (typeof label === 'string' && label.trim()) argv.push('--label', label.trim());
       }
       try {
-        const { stdout } = await execFileAsync('gh', argv, { env: SCRIPT_ENV, timeout: 120000, maxBuffer: 8 << 20 });
+        const { stdout } = await execFileAsync('gh', argv, { env: await ghEnvFor(repoDir, root), timeout: 120000, maxBuffer: 8 << 20 });
         const url = stdout.trim().split('\n').filter(Boolean).pop() ?? '';
         const matched = /\/issues\/(\d+)\s*$/.exec(url);
         return { ok: true, repo: slug, number: matched ? Number(matched[1]) : undefined, url };
