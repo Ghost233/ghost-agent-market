@@ -64,7 +64,7 @@ assert.ok(def.content.includes('步骤一'));
 assert.ok(!def.content.includes('---'));
 
 // ---------- Home Repo 模式提示（system prompt runtime context） ----------
-const { homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief } = plugin.__internals;
+const { homeModeText, findGhSwitch, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief } = plugin.__internals;
 writeFileSync(join(root, '.dsh-home-repo'), '{"kind":"home-repo","version":1}\n');
 
 const coordAgent = { session: { header: { cwd: root, delegationDepth: 0 } } };
@@ -294,6 +294,17 @@ assigned = await wdTool.execute({ repo: 'GhostNexus', task: 'x', shareWorktree: 
 assert.equal(assigned.ok, false, '根会话即使 header.cwd 与 workingDirectory 同值也不能共享');
 
 
+// ---------- .ghswitch：worktree 里也要能找到 Home Repo 根的声明 ----------
+// 真实形态：.ghswitch 在 Home Repo 根，work_assign 传进来的是 <repo>.worktrees/<slug> 路径。
+const switchHome = join(root, 'switch-home');
+const switchWt = join(switchHome, 'Repo.worktrees', '7-slug');
+mkdirSync(switchWt, { recursive: true });
+assert.equal(findGhSwitch(switchWt), '', '没有 .ghswitch 时返回空串');
+writeFileSync(join(switchHome, '.ghswitch'), '# 注释行\nCharlotte-765\n');
+assert.equal(findGhSwitch(switchWt), 'Charlotte-765', 'worktree 里沿父目录找到 Home Repo 根的账号');
+assert.equal(findGhSwitch(switchHome), 'Charlotte-765', 'Home Repo 根自身也能读到');
+writeFileSync(join(switchWt, '.ghswitch'), 'Local-Account\n');
+assert.equal(findGhSwitch(switchWt), 'Local-Account', '就近的声明优先，不被上层覆盖');
 // ---------- wrap-up：五道闸门 ----------
 const wrapScript = fileURLToPath(new URL('../dsh-market/ghost-home-repo/skills/home-repo-wrap-up/scripts/wrap-up.mjs', import.meta.url));
 

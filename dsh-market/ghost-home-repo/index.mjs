@@ -292,8 +292,24 @@ function readGhSwitch(dir) {
   }
 }
 
+// work_assign 传进来的常是 worktree 路径（.../Conso-Wallet-Trade.worktrees/124-x），
+// 而 .ghswitch 写在 Home Repo 根。只查本目录会永远读不到，所以要沿父目录往上找。
+const GH_SWITCH_WALK_LIMIT = 8;
+
+function findGhSwitch(startDir) {
+  let dir = resolve(startDir);
+  for (let i = 0; i < GH_SWITCH_WALK_LIMIT; i += 1) {
+    const account = readGhSwitch(dir);
+    if (account) return account;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return '';
+}
+
 async function ghEnvFor(...dirs) {
-  const account = dirs.map(readGhSwitch).find(Boolean) ?? '';
+  const account = dirs.map(findGhSwitch).find(Boolean) ?? '';
   if (!account) return SCRIPT_ENV;
   if (!ghEnvCache.has(account)) {
     const token = await execFileAsync('gh', ['auth', 'token', '--user', account], { env: SCRIPT_ENV, timeout: 30000 })
@@ -778,4 +794,4 @@ export function apply(ctx, config) {
 }
 
 // 供冒烟测试直接断言内部规则；不参与运行时装配。
-export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief, activationMode };
+export const __internals = { findHomeRoot, findGhSwitch, homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief, activationMode };
