@@ -349,22 +349,23 @@ assert.ok(dirtyWrap.stdout.includes('PR 合并状态  [FAIL]'), '未合并闸门
 assert.ok(dirtyWrap.stdout.includes('会话归档  [FAIL]'), '有阻塞项时不能归档');
 
 // 已推送并合并的分支 -> PR 与归档闸门放行
+// 分支要留在 linked worktree 里才算「任务分支」；主检出上的分支闸门会跳过。
 const mergedHome = join(root, 'merged-home');
 mkdirSync(mergedHome, { recursive: true });
 const mergedRepo = makeRepo('merged-home/RepoMerged');
 const gitMerged = (...a) => execFileSync('git', ['-C', mergedRepo, ...a], { encoding: 'utf8' }).trim();
-gitMerged('checkout', '-qb', 'issue/8-done');
-writeFileSync(join(mergedRepo, 'done.txt'), 'v\n');
-gitMerged('add', '-A');
-gitMerged('commit', '-qm', 'done');
-const doneSha = gitMerged('rev-parse', 'HEAD');
+const mergedWt = join(root, 'merged-wt');
+gitMerged('worktree', 'add', '-q', mergedWt, '-b', 'issue/8-done');
+writeFileSync(join(mergedWt, 'done.txt'), 'v\n');
+execFileSync('git', ['-C', mergedWt, 'add', '-A']);
+execFileSync('git', ['-C', mergedWt, 'commit', '-qm', 'done']);
+const doneSha = execFileSync('git', ['-C', mergedWt, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 gitMerged('update-ref', 'refs/remotes/origin/issue/8-done', doneSha);
-gitMerged('checkout', '-q', 'main');
 gitMerged('merge', '-q', '--ff-only', 'issue/8-done');
 gitMerged('update-ref', 'refs/remotes/origin/main', 'HEAD');
 const mergedWrap = runWrap(mergedHome);
 assert.ok(!mergedWrap.stdout.includes('分支未并入 origin/main'), '已合并分支不再报未合并: ' + mergedWrap.stdout);
-assert.ok(mergedWrap.stdout.includes('已并入 origin/main'), '已合并分支判 OK');
+assert.ok(mergedWrap.stdout.includes('已并入 origin/main'), '已合并分支判 OK: ' + mergedWrap.stdout);
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 
 // 显式关闭 watcher 并退出：Linux 上 fs.watch 递归监听可用且可能拖住事件循环，
