@@ -123,8 +123,16 @@ work_verify({ mode: "check", root: "<home>", worktrees: [<本波全部 worktree>
 
 ## 第 5 步：收尾
 
+- **先跑收尾检查**，别凭记忆说「做完了」：
+
+  ```bash
+  node <skill目录>/../home-repo-wrap-up/scripts/wrap-up.mjs --root <home> --plan <本批清单>
+  ```
+
+  五道闸门（需求完成 / PR 合并 / 未提交 / issue 关闭 / 会话归档）有 FAIL 就先把 FAIL 处理掉，
+  再汇报。细节与修法见 [home-repo-wrap-up](../home-repo-wrap-up/SKILL.md)。
 - 更新 Home Repo 总 issue 的 task list（勾掉完成的）
-- 汇报固定三段：本波做了哪些 issue、每个的 worktree 与分支、核验结论
+- 汇报固定四段：本波做了哪些 issue、每个的 worktree 与分支、核验结论、收尾检查结果
 - 还有下一波就接着派；用户说过「派完等我确认」就停
 
 ## 不要做
