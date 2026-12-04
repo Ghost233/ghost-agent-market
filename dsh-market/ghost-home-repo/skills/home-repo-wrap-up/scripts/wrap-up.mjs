@@ -16,7 +16,7 @@
 //   5. 会话归档   分支已推送 + 无未提交 + 无未合并分支
 //
 // 退出码：0 = 全绿可归档；1 = 有阻塞项；2 = 参数/环境错误。
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -124,8 +124,17 @@ function isAncestor(sha, ref, cwd) {
   }
 }
 
+/** 解析真实路径：macOS 上 /var 与 /private/var 会让字符串比较失效。 */
+function realPath(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
 function collect(root) {
-  const snapshot = { root, homeSlug: gitSlug(root), repos: {}, issues: {}, prs: {}, accounts: {} };
+  const snapshot = { root: realPath(root), homeSlug: gitSlug(root), repos: {}, issues: {}, prs: {}, accounts: {} };
   const repoDirs = [];
   const listing = run('ls', ['-1', root], root).split('\n').filter(Boolean);
   for (const name of listing) {
@@ -136,6 +145,7 @@ function collect(root) {
   }
   for (const { name, dir } of repoDirs) {
     trace('repo', name);
+    const repoReal = realPath(dir);
     const slug = gitSlug(dir);
     const base = baseBranchOf(dir);
     const account = accountOf(root, dir);
@@ -157,9 +167,10 @@ function collect(root) {
         // 几十个 worktree 会把脚本拖到几分钟。--fetch 时已经更新过这些 ref。
         pushed = run('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/' + wt.branch], dir) !== '';
       }
-      // 主检出按「路径等于仓库目录」判定，不能按「分支名等于基线分支」：
+      // 主检出按「真实路径等于仓库目录」判定，不能按「分支名等于基线分支」：
       // 有的仓库主检出停在 main，基线却是 test，那样会把 main 当成未合并的 feature 分支。
-      const isMain = wt.path === dir;
+      // 也不能直接比较字符串：macOS 上 git 报 /private/var，调用方传的是 /var。
+      const isMain = realPath(wt.path) === repoReal;
       worktrees.push({ path: wt.path, branch: wt.branch, detached: wt.detached, isMain, dirty, ahead, merged, pushed });
     }
     snapshot.repos[name] = { dir, slug, base, account, worktrees };

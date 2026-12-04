@@ -330,16 +330,18 @@ const cleanWrap = runWrap(cleanHome);
 assert.equal(cleanWrap.code, 0, '干净工作区通过收尾检查: ' + cleanWrap.stdout);
 assert.ok(cleanWrap.stdout.includes('可以归档'), '全绿时结论是可归档');
 
-// 脏主检出 + 未合并分支 -> 未提交与 PR 闸门必须 FAIL
+// 脏主检出 + 未推送未合并的任务 worktree -> 未提交与 PR 闸门必须 FAIL
 const dirtyHome = join(root, 'dirty-home');
 mkdirSync(dirtyHome, { recursive: true });
 const dirtyRepo = makeRepo('dirty-home/RepoDirty');
 const gitDirty = (...a) => execFileSync('git', ['-C', dirtyRepo, ...a], { encoding: 'utf8' }).trim();
-gitDirty('checkout', '-qb', 'issue/7-thing');
-writeFileSync(join(dirtyRepo, 'work.txt'), 'y\n');
-gitDirty('add', '-A');
-gitDirty('commit', '-qm', 'work');
-writeFileSync(join(dirtyRepo, 'uncommitted.txt'), 'z\n');
+// 任务分支必须是独立 worktree：主检出上的分支不算任务分支，闸门会跳过它。
+const dirtyWt = join(root, 'dirty-wt');
+gitDirty('worktree', 'add', '-q', dirtyWt, '-b', 'issue/7-thing');
+writeFileSync(join(dirtyWt, 'work.txt'), 'y\n');
+execFileSync('git', ['-C', dirtyWt, 'add', '-A']);
+execFileSync('git', ['-C', dirtyWt, 'commit', '-qm', 'work']);
+writeFileSync(join(dirtyWt, 'uncommitted.txt'), 'z\n');
 const dirtyWrap = runWrap(dirtyHome);
 assert.equal(dirtyWrap.code, 1, '有未提交/未合并时退出码为 1');
 assert.ok(dirtyWrap.stdout.includes('本地未提交改动  [FAIL]'), '未提交闸门 FAIL');
