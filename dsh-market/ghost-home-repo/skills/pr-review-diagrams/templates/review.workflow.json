@@ -2,8 +2,8 @@
   "schema_version": 2,
   "diagram_type": "workflow",
   "meta": {
-    "title": "注册校验 · 实际",
-    "subtitle": "示例 · 规格外的账号大小写限制",
+    "title": "注册校验 · 变化图",
+    "subtitle": "示例：账号大小写规则",
     "locale": "zh-CN",
     "visual_preset": "classic",
     "legend": {
@@ -33,29 +33,36 @@
       }
     },
     "quality_profile": "showcase",
-    "output": "registration-actual.html"
+    "output": "registration-diff.html"
   },
   "lanes": [
     {
-      "id": "registration",
-      "label": "注册流程"
+      "id": "common",
+      "label": "公共流程"
     },
     {
-      "id": "rejection",
-      "label": "拒绝分支",
+      "id": "before",
+      "label": "改前"
+    },
+    {
+      "id": "target",
+      "label": "目标"
+    },
+    {
+      "id": "actual",
+      "label": "实际",
       "variant": "exception"
     }
   ],
   "mainPath": [
     "submit",
     "validate",
-    "create-account",
-    "register-success"
+    "actual-reject"
   ],
   "nodes": [
     {
       "id": "submit",
-      "lane": "registration",
+      "lane": "common",
       "col": 0,
       "type": "frontend",
       "label": "提交注册",
@@ -63,67 +70,69 @@
     },
     {
       "id": "validate",
-      "lane": "registration",
-      "col": 2,
+      "lane": "common",
+      "col": 1,
       "type": "backend",
-      "label": "校验表单",
-      "sublabel": "校验账号与邮箱",
-      "tag": "规格外限制"
+      "label": "校验账号",
+      "sublabel": "账号含大写字母"
     },
     {
-      "id": "create-account",
-      "lane": "registration",
-      "col": 4,
-      "type": "database",
-      "label": "保存账号",
-      "sublabel": "写入账号与邮箱"
+      "id": "before-accept",
+      "lane": "before",
+      "col": 3,
+      "type": "backend",
+      "label": "接受大写账号",
+      "sublabel": "允许写入原值",
+      "tag": "改前"
     },
     {
-      "id": "register-success",
-      "lane": "registration",
-      "col": 5,
+      "id": "target-accept",
+      "lane": "target",
+      "col": 3,
       "type": "backend",
-      "label": "注册成功"
+      "label": "仍接受大写账号",
+      "sublabel": "保留原有规则",
+      "tag": "目标"
     },
     {
-      "id": "register-rejected",
-      "lane": "rejection",
-      "col": 2,
+      "id": "actual-reject",
+      "lane": "actual",
+      "col": 3,
       "type": "backend",
-      "label": "拒绝注册",
-      "sublabel": "返回校验错误"
+      "label": "拒绝大写账号",
+      "sublabel": "账号未写入",
+      "tag": "实际 · 规格外"
     }
   ],
   "edges": [
     {
-      "id": "submit-fields",
+      "id": "submit-validation",
       "from": "submit",
       "to": "validate",
-      "role": "main",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "role": "main"
     },
     {
-      "id": "validation-passed",
+      "id": "old-path",
       "from": "validate",
-      "to": "create-account",
-      "label": "校验通过",
-      "role": "main",
-      "variant": "emphasis"
+      "to": "before-accept",
+      "label": "改前",
+      "role": "branch"
     },
     {
-      "id": "account-created",
-      "from": "create-account",
-      "to": "register-success",
-      "role": "main",
-      "variant": "emphasis"
-    },
-    {
-      "id": "validation-rejected",
+      "id": "target-path",
       "from": "validate",
-      "to": "register-rejected",
-      "label": "表单无效或账号含大写",
-      "role": "error",
-      "variant": "default"
+      "to": "target-accept",
+      "label": "目标",
+      "role": "branch"
+    },
+    {
+      "id": "actual-path",
+      "from": "validate",
+      "to": "actual-reject",
+      "label": "实际",
+      "variant": "emphasis",
+      "role": "main"
     }
   ],
   "cards": [
@@ -131,9 +140,9 @@
       "dot": "rose",
       "title": "改动对照",
       "items": [
-        "现状允许格式有效的 Alice01。",
-        "目标增加邮箱校验并保留账号大小写规则。",
-        "实际拒绝 Alice01，写入路径未执行。规格外。"
+        "改前：允许 Alice01 并保存原值。",
+        "目标：增加邮箱校验，保留账号大小写规则。",
+        "实际：拒绝 Alice01，属于规格外变化。"
       ]
     },
     {
@@ -141,7 +150,7 @@
       "title": "证据",
       "items": [
         "本图是演示数据。",
-        "真实交付在校验节点附规则出处、候选代码及定向验证结果。"
+        "真实交付提供规格条款、基准与候选代码和测试证据。"
       ]
     }
   ]

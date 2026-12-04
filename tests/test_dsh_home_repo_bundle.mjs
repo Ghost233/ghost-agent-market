@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { gunzipSync } from 'node:zlib';
 
 const root = mkdtempSync(join(tmpdir(), 'homerepo-test-'));
 
@@ -58,6 +59,25 @@ for (const [name, modelInvocable] of [['pr-review-diagrams', true], ['check-pr-r
   const skill = await provider.get(candidate, { cwd: root });
   assert.deepEqual(skill.invocation, { modelInvocable, userInvocable: true });
 }
+const reviewSkill = await provider.get(list.find(c => c.name === 'pr-review-diagrams'), { cwd: root });
+const reviewTemplates = join(reviewSkill.resourceBase.path, 'templates');
+const reviewIndex = readFileSync(join(reviewTemplates, 'index.html'), 'utf8');
+const embeds = [...reviewIndex.matchAll(/data-archify="([^"]+)"/g)].map(m => m[1]);
+assert.deepEqual(embeds, ['registration-diff.html'], '示例只嵌入一张变化图');
+const example = JSON.parse(readFileSync(join(reviewTemplates, 'review.workflow.json'), 'utf8'));
+for (const label of ['改前', '目标', '实际']) {
+  assert.ok(example.edges.some(edge => edge.label === label), `变化图展示${label}`);
+}
+const reviewFixture = join(root, 'review-archive');
+mkdirSync(reviewFixture);
+writeFileSync(join(reviewFixture, embeds[0]), '<!doctype html><title>变化图</title>');
+const packedReview = join(reviewFixture, 'review.html');
+execFileSync(process.execPath, [join(reviewTemplates, 'pack-review.mjs'), join(reviewTemplates, 'index.html'), reviewFixture, packedReview]);
+const packed = readFileSync(packedReview, 'utf8');
+const payload = packed.split('<script type="application/json" id="archify-payload">')[1]?.split('</script>')[0];
+assert.ok(payload, '单文件包含图表数据');
+const bundledHtml = JSON.parse(payload)[embeds[0]];
+assert.equal(gunzipSync(Buffer.from(bundledHtml, 'base64')).toString(), '<!doctype html><title>变化图</title>');
 // 描述带仓库标签，rank 区分 .dsh/.agents
 const nexus = list.find((c) => c.name === 'ghostnexus-deploy-release');
 assert.equal(nexus.description, '[GhostNexus] 发布 Nexus 到生产环境');

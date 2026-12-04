@@ -95,9 +95,10 @@
         <h3>大写账号在校验阶段被拒绝</h3>
         <dl>
           <dt>触发条件</dt><dd>账号为 <code>Alice01</code>，密码和邮箱均有效。</dd>
+          <dt>改前</dt><dd>接受大写账号，按原值保存。</dd>
           <dt>目标</dt><dd>通过校验并写入 <code>Alice01</code>。</dd>
           <dt>实际</dt><dd>返回账号格式错误，账号未写入。</dd>
-          <dt>证据</dt><dd><a href="#registration-actual">注册校验的实际路径</a> · 示例数据</dd>
+          <dt>证据</dt><dd><a href="#registration-diff">查看变化图</a> · 示例数据</dd>
         </dl>
       </article>
     </section>
@@ -105,18 +106,11 @@
       <h2 id="modules">模块详图</h2>
       <article class="panel">
         <h3>注册校验</h3>
+        <p class="meta">公共流程只画一次；改前、目标和实际是版本对照。</p>
         <div class="views">
-          <details id="registration-before" name="registration">
-            <summary>现状<span class="meta"> · 原有校验</span></summary>
-            <iframe title="注册校验 · 现状" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" data-archify="registration-before.html"></iframe>
-          </details>
-          <details id="registration-target" name="registration">
-            <summary>目标<span class="meta"> · 增加邮箱校验</span></summary>
-            <iframe title="注册校验 · 目标" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" data-archify="registration-target.html"></iframe>
-          </details>
-          <details id="registration-actual" name="registration" open>
-            <summary>实际<span class="meta"> · 大写被拒绝</span></summary>
-            <iframe title="注册校验 · 实际" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" data-archify="registration-actual.html"></iframe>
+          <details id="registration-diff" open>
+            <summary>变化图<span class="meta"> · 大写账号的处理</span></summary>
+            <iframe title="注册校验 · 变化图" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox" data-archify="registration-diff.html"></iframe>
           </details>
         </div>
       </article>
