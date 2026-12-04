@@ -84,9 +84,9 @@ description: 把计划、规格或当前对话拆成一组曳光弹式垂直切�
 
 <issue-template>
 
-## 父项
+## 父项（可选）
 
-tracker 上父 issue 的引用。来源不是现有 issue 时省略本节。
+写下父 issue 的标题，后接它在跟踪器中的引用。没有父 issue 时省略本节。
 
 ## 要构建什么
 

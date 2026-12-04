@@ -1,6 +1,6 @@
 ## 它的作用
 
-`code-review` 沿两个维度审查 `HEAD` 与你指定的固定点（提交、分支、标签、`main`、`HEAD~5`）之间的差异。**Standards（规范）**检查代码是否遵循本仓库的写法。**Spec（规格）**检查代码是否实现来源 issue 或[规格](https://www.aihero.dev/ai-coding-dictionary/spec)的要求。每个维度由独立[子代理](https://www.aihero.dev/ai-coding-dictionary/subagent)执行，互不读取对方的推理。
+`code-review` 沿两个维度审查 工作树与指定固定点（提交、分支、标签、`main`、`HEAD~5`）之间的差异。**Standards（规范）**检查代码是否遵循本仓库的写法。**Spec（规格）**检查代码是否实现来源 issue 或[规格](https://www.aihero.dev/ai-coding-dictionary/spec)的要求。每个维度由独立[子代理](https://www.aihero.dev/ai-coding-dictionary/subagent)执行，互不读取对方的推理。
 
 这个 skill 从不合并两个维度，也不对它们重新排序。报告最后分别给出*每个维度*最严重的问题，不选出跨维度的单一胜者。变更可以通过一个维度而未通过另一个。遵循所有惯例却实现了错误功能的代码通过 Standards、未通过 Spec；完全实现[工单](https://www.aihero.dev/ai-coding-dictionary/ticket)却破坏仓库惯例的代码正好相反。混合结论会让通过的维度掩盖未通过的维度。
 
@@ -78,7 +78,7 @@ Spec 维度要求规格存在且能找到。按以下顺序寻找：
 
 **会审查未提交工作吗？**
 
-不会。它比较 `<fixed-point>...HEAD`。三点形式从 merge-base 衡量，排除暂存和工作树变更。`implement` 未做中间提交时，审查看不到即将进入下一次提交的工作。先提交，再审查，然后 amend 或补修复提交。
+会。审查覆盖从固定点的合并基点以来的提交、已暂存和未暂存改动，以及 Git 未忽略的新文件。同一工作树中的无关改动也会进入审查范围。可用独立 worktree 限定本次范围，并按仓库规则保留用户现有改动。
 
 ## 正常工作的表现
 
@@ -92,7 +92,7 @@ Spec 维度要求规格存在且能找到。按以下顺序寻找：
 
 `code-review` 是构建链尾部的审查步骤：`grill-with-docs → to-spec → to-tickets → implement → code-review → retro`。也可单独用于指定分支或 PR。
 
-- [implement](https://aihero.dev/skills-implement) 是最近的邻居。它推动构建，提交前调用本 skill 作结束审查。[implement-spec](https://aihero.dev/skills-implement-spec) 对整个集成分支执行一次同样的审查。
+[implement](https://aihero.dev/skills-implement) 提交实现后调用本 skill 审查。[implement-spec](https://aihero.dev/skills-implement-spec) 对整个集成分支执行一次同样的审查。
 - [retro](https://aihero.dev/skills-retro) 随后运行并调整它。会话显示审查漏掉一类错误时，`retro` 提议添加检查或 `CODING_STANDARDS.md` 规则，供 Standards 维度读取。
 - [pr](https://aihero.dev/skills-pr) 在经过审查的工作上传后编写 PR 正文。
 - [to-spec](https://aihero.dev/skills-to-spec) 和 [to-tickets](https://aihero.dev/skills-to-tickets) 生成 Spec 维度对照的文档，因此规格含糊时该维度也含糊。

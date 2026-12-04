@@ -1,4 +1,4 @@
-> 译者说明：本目录是上游 `5863806dd4e15c63174bee4e7515a4256792ecfa` 的资料参考快照，供阅读使用。27 个正式中文 skill 位于仓库的插件目录，安装和使用见[根 README](../../README.md)。这里保留的上游维护命令、脚本和机器发布清单按完整上游仓库布局解释；执行维护命令时，请切换到 `upstream/mattpocock-skills/` 子模块。此参考快照中的 `skills/` 仅收录未发布内容及分类说明，机器清单保留原始路径供对照。
+> 译者说明：本目录是上游 `58af1d77d729302e277e034758973e42561a63f8` 的资料参考快照，供阅读使用。27 个正式中文 skill 位于仓库的插件目录，安装和使用见[根 README](../../README.md)。这里保留的上游维护命令、脚本和机器发布清单按完整上游仓库布局解释；执行维护命令时，请切换到 `upstream/mattpocock-skills/` 子模块。此参考快照中的 `skills/` 仅收录未发布内容及分类说明，机器清单保留原始路径供对照。
 
 <p>
   <a href="https://www.aihero.dev/s/skills-newsletter">
@@ -225,7 +225,7 @@ npx skills@latest add mattpocock/skills -a <agent>  # cursor、opencode、devin�
 - **[setup-matt-pocock-skills](../../claude-code-market/plugins/mattpocock-skills-zh/skills/setup-matt-pocock-skills/SKILL.md)**：为工程 skills 配置仓库，包括问题跟踪器、分诊标签和领域文档布局。使用其他工程 skills 前，每个仓库运行一次。
 - **[to-spec](../../claude-code-market/plugins/mattpocock-skills-zh/skills/to-spec/SKILL.md)**：把当前对话整理为 spec，发布到问题跟踪器。它直接综合已经讨论的内容，不另作访谈。
 - **[to-tickets](../../claude-code-market/plugins/mattpocock-skills-zh/skills/to-tickets/SKILL.md)**：把计划、spec 或对话拆成一组曳光弹工单，每项声明阻塞关系。本地文件中以文字记录，真实跟踪器中使用原生阻塞链接。
-- **[implement](../../claude-code-market/plugins/mattpocock-skills-zh/skills/implement/SKILL.md)**：实施 spec 或工单集合中的工作，在预先约定的接缝处驱动 `/tdd`，并在提交前用 `/code-review` 收尾。
+- **[implement](../../claude-code-market/plugins/mattpocock-skills-zh/skills/implement/SKILL.md)**：实施 spec 或工单集合中的工作，在预先约定的接缝处驱动 `/tdd`，先提交实现，再用 `/code-review` 审查，修复另行提交。
 - **[implement-spec](../../claude-code-market/plugins/mattpocock-skills-zh/skills/implement-spec/SKILL.md)**：在一条集成分支上实施整个 spec。把工单视为任务图，在就绪前沿上运行实施子代理，以获得最大并发，再用 `/code-review` 收尾。
 - **[wayfinder](../../claude-code-market/plugins/mattpocock-skills-zh/skills/wayfinder/SKILL.md)**：把单个代理会话容纳不下的大规模工作，规划为问题跟踪器中共享的决策工单地图。逐项解决，直到通向目的地的路线清楚。
 - **[retro](../../claude-code-market/plugins/mattpocock-skills-zh/skills/retro/SKILL.md)**：会话结束后，对编码代理的环境提出改进建议，包含导航、自动化检查、编码标准、引导文件和工具。最严重的问题排在前面。

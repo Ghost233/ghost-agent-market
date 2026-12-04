@@ -1,6 +1,6 @@
 ## 它的作用
 
-`implement` 构建已经决定的工作。你指向[工单](https://www.aihero.dev/ai-coding-dictionary/ticket)、[规格](https://www.aihero.dev/ai-coding-dictionary/spec)，或刚在对话达成的计划，它写代码、在接缝驱动 [tdd](https://aihero.dev/skills-tdd)、过程里检查类型、最后运行 [code-review](https://aihero.dev/skills-code-review)，并提交到当前分支。
+`implement` 实施已经决定的工作。你指向[工单](https://www.aihero.dev/ai-coding-dictionary/ticket)、[规格](https://www.aihero.dev/ai-coding-dictionary/spec)，或刚在对话中达成的计划。它用 [tdd](https://aihero.dev/skills-tdd) 在接缝处实现并检查类型，把改动提交到当前分支，再用 [code-review](https://aihero.dev/skills-code-review) 审查。后续修复另行提交。
 
 它不重开计划讨论，没有采访、澄清回合或另提方案。上游确定的内容就是输入，全部职责是转成提交。这与向新[代理](https://www.aihero.dev/ai-coding-dictionary/agent)说“构建这个”不同，后者常边构建边重设计。
 
@@ -36,7 +36,7 @@
 2. 在预先约定接缝驱动 [tdd](https://aihero.dev/skills-tdd)，逐切片红绿循环。
 3. 经常检查类型，途中运行单个测试文件。
 4. 最后运行一次完整测试套件。
-5. 运行 [code-review](https://aihero.dev/skills-code-review)，随后提交到当前分支。
+5. 将工作提交到当前分支。运行 [code-review](https://aihero.dev/skills-code-review) 审查，把后续修复另行提交。
 
 一次覆盖一张工单。[to-tickets](https://aihero.dev/skills-to-tickets) 产物是 tracer-bullet 纵向切片，大小适合一个新的[上下文窗口](https://www.aihero.dev/ai-coding-dictionary/context-window)，预期节奏为清空、实施一张、提交、再次清空。每张自包含，因此可以丢弃前一张的上下文。
 
@@ -50,7 +50,7 @@
 
 **它结束了，但工单仍开着，验收条件没勾。**
 
-符合预期。`implement` 没有完成收尾步骤，止于提交，不触碰工作项。GitHub Issues 与本地 Markdown 跟踪器都一样，不是集成问题。`implement` 也不处理 `code-review` 的发现，不勾来源 issue 的 `- [ ]`。自行关闭工单、核对条件。依赖链上尤其重要，因为 `to-tickets` 把所有阻塞项关闭的工单定义为前沿；不关闭就永远不会显式解除阻塞。
+`implement` 处理实现、审查和后续修复提交。工单仍由你关闭，来源 issue 的 `- [ ]` 仍由你核对。`to-tickets` 以阻塞项关闭来判断前沿，关闭已完成的工单会释放其下游工单。
 
 **能一次指向全部工单，或并行多张吗？**
 
@@ -60,11 +60,9 @@
 
 没有内置支持。它直接提交到当前分支。有人觉得太急，因为验证能运行之前代码已落地。没有配置开关或 PR 模式。可在调用里覆盖（“提交到分支并开 PR”），或修改本地副本。代理写 PR 时由 [pr](https://aihero.dev/skills-pr) 塑造正文。
 
-**`code-review` 说看不到变更。**
+**可以把审查放在本次运行之外吗？**
 
-它审查 `git diff <fixed-point>...HEAD`，不含暂存与工作树。`implement` 在提交前调用，未有中间提交则 `code-review` 比较的差异中没有可审查内容。多人报告，双方均未修复。先提交，再对分支起点审查。
-
-另有人不希望内置审查，因为刚写代码的代理偏向自己方案。新会话对固定点运行 [code-review](https://aihero.dev/skills-code-review) 是有效替代。同一偏差也解释该 skill 为何用两个独立子代理审查两维度。
+可以。有些人希望由另一个会话审查，因为刚写完代码的代理会偏向自己的方案。可以在新会话里对指定固定点运行 [code-review](https://aihero.dev/skills-code-review)。同样的原因也解释了该 skill 为何用两个独立子代理审查两个维度。
 
 **一张工单用了十五万 tokens，是我用错了吗？**
 
@@ -90,7 +88,7 @@
 grill-with-docs → to-spec → to-tickets → implement → code-review → retro
 ```
 
-邻居是生成工单、声明顺序阻塞边的 [to-tickets](https://aihero.dev/skills-to-tickets)，在各接缝内部驱动的 [tdd](https://aihero.dev/skills-tdd)，以及提交前运行的 [code-review](https://aihero.dev/skills-code-review)。它在规划 skills 下游，信任其产物，不重新验证形状，因此错误地图或水平分层工单会照样构建。
+[to-tickets](https://aihero.dev/skills-to-tickets) 生成工单并声明阻塞顺序，[tdd](https://aihero.dev/skills-tdd) 驱动接缝内的实现，[code-review](https://aihero.dev/skills-code-review) 在实现提交后执行。`implement` 接收规划阶段的产物，按工单描述实施。
 
 这种信任使 [wayfinder](https://aihero.dev/skills-wayfinder) 从 [to-spec](https://aihero.dev/skills-to-spec) 汇入主链，而不把地图直接交给 `implement`。只有工作最终很小时，才从地图直达 `implement`。
 

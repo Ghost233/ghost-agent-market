@@ -4,14 +4,14 @@
 
 ## 安装
 
-当前版本为 `0.2.2`。从 [GitHub Release](https://github.com/Ghost233/ghost-agent-market/releases/tag/dsh-ghost-matt-skills-v0.2.2) 安装：Desktop 在 Plugins 的 Bundle 安装入口使用以下安装包 URL；Web CLI 使用下方命令。已有同名 Bundle 时安装新版本，然后重启 DSH。
+当前版本为 `0.2.4`。从 [GitHub Release](https://github.com/Ghost233/ghost-agent-market/releases/tag/dsh-ghost-matt-skills-v0.2.4) 安装：Desktop 在 Plugins 的 Bundle 安装入口使用以下安装包 URL；Web CLI 使用下方命令。已有同名 Bundle 时安装新版本，然后重启 DSH。
 
 ```text
-https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-matt-skills-v0.2.2/dsh-ghost-matt-skills-0.2.2.tgz
+https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-matt-skills-v0.2.4/dsh-ghost-matt-skills-0.2.4.tgz
 ```
 
 ```sh
-dsh plugin --profile web add https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-matt-skills-v0.2.2/dsh-ghost-matt-skills-0.2.2.tgz
+dsh plugin --profile web add https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-matt-skills-v0.2.4/dsh-ghost-matt-skills-0.2.4.tgz
 ```
 
 需要验证未发布源码时，在仓库根目录使用 `npm pack ./dsh-market/ghost-matt-skills --pack-destination /tmp`，再安装生成的本地包。
@@ -47,7 +47,7 @@ Matt 技能的平台适配仅转换技能引用、调用策略和子代理接口
 
 ## 维护与验证
 
-本轮内容同步至 Matt 上游 `5863806dd4e15c63174bee4e7515a4256792ecfa`（上游版本 `1.3.2`）。
+本轮内容同步至 Matt 上游 `58af1d77d729302e277e034758973e42561a63f8`（上游版本 `1.3.2`）。
 
 Matt 源为仓库 `codex-market/plugins/mattpocock-skills-zh/skills` 的 27 项；`git-merge-conflict` 和 `refine-issue` 复用 `codex-market/plugins/ghost-agent-skills/skills` 中的同名目录。生成时保留 `git-merge-conflict` 的只读脚本，并将 `refine-issue` 的拆票入口适配为 DSH 技能选择器；DSH 专用源为 `dsh-market/skills/spec-delivery` 与 `dsh-market/skills/simplify-design`。生成文件在 Bundle 的 `skills/` 与 `catalog.json`，并将两份正文生成到 Home Repo Bundle，供独立安装时使用。修改源或平台映射后，运行 `node tooling/build-dsh-matt.mjs` 并增加此包版本；用 `--check` 只校验生成内容是否与源一致。构建不会修改 Codex/Claude/ZCode 源文件；Matt 清单数量变化会停止构建，要求核对范围。
 

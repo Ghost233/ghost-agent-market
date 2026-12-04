@@ -5,7 +5,7 @@ description: 从固定点（commit、branch、tag 或 merge-base）开始，沿 
 
 面向用户的说明和回复使用中文；用户明确要求其他语言时按要求处理。
 
-从用户提供的固定点到 `HEAD`，对 diff 执行双轴审查：
+对用户提供的固定点以来的改动执行双轴审查：
 
 - **Standards**：代码是否符合仓库记录的编码标准？
 - **Spec**：代码是否忠实实现来源 issue/规格？
@@ -20,9 +20,9 @@ description: 从固定点（commit、branch、tag 或 merge-base）开始，沿 
 
 用户指定的内容就是固定点，例如 commit SHA、分支名、tag、`main`、`HEAD~5`。未指定时询问。
 
-只确定一次 diff 命令：`git diff <fixed-point>...HEAD`。使用三点语法，使比较基于 merge-base。同时用 `git log <fixed-point>..HEAD --oneline` 记录 commit 列表。
+使用 `git diff --merge-base <fixed-point>` 检查从合并基点以来已提交、已暂存和未暂存的改动，并用 `git ls-files --others --exclude-standard` 列出未被忽略的新文件，读取其内容。用 `git log <fixed-point>..HEAD --oneline` 记录 commit 列表。
 
-继续前确认固定点可解析（`git rev-parse <fixed-point>`）且 diff 非空。错误 ref 或空 diff 必须在此失败，不要留给两个子代理。
+继续前用 `git rev-parse <fixed-point>` 确认固定点可解析，并确认 diff 或未跟踪文件至少有一项。固定点无效或两者均为空时，在委派前报告。
 
 ### 2. 确定规格来源
 
@@ -63,13 +63,13 @@ description: 从固定点（commit、branch、tag 或 merge-base）开始，沿 
 
 **Standards 子代理提示**包含：
 
-- 完整 diff 命令和 commit 列表。
+- 两条差异检查命令和 commit 列表。
 - 步骤 3 找到的标准来源文件，以及**步骤 3 的完整坏味道基线**；子代理无法从其他地方获得。
 - 简报：“按文件/变更块报告：(a) diff 中每处违反已记录标准的位置，并引用标准（文件 + 规则）；(b) 发现的基线坏味道，注明名称并引用变更块。区分硬性违规与判断项：文档标准违规可以是硬性问题，基线坏味道始终是判断项，仓库标准覆盖基线。跳过工具已强制执行的内容。限 400 词。”
 
 **Spec 子代理提示**包含：
 
-- diff 命令和 commit 列表。
+- 两条差异检查命令和 commit 列表。
 - 规格路径或已获取的内容。
 - 简报：“报告：(a) 规格要求但缺失或只部分实现的内容；(b) diff 中未被要求的行为（范围蔓延）；(c) 看似已实现但实现方式错误的要求。每项发现引用规格原文。限 400 词。”
 

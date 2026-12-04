@@ -13,7 +13,7 @@
 - **[setup-matt-pocock-skills](../../../../claude-code-market/plugins/mattpocock-skills-zh/skills/setup-matt-pocock-skills/SKILL.md)**：为本仓库配置工程类 skills，包括 issue tracker、triage 标签和领域文档布局。每个仓库运行一次。
 - **[to-spec](../../../../claude-code-market/plugins/mattpocock-skills-zh/skills/to-spec/SKILL.md)**：将当前对话转为 spec，发布到 issue tracker。
 - **[to-tickets](../../../../claude-code-market/plugins/mattpocock-skills-zh/skills/to-tickets/SKILL.md)**：将任意计划、spec 或对话拆成一组曳光弹 tickets。每个 ticket 都明确阻塞关系，以本地文件文本或实际 tracker 中的原生阻塞链接表达。
-- **[implement](../../../../claude-code-market/plugins/mattpocock-skills-zh/skills/implement/SKILL.md)**：构建 spec 或 tickets 描述的工作，在事先约定的接缝执行 `/tdd`，提交前以 `/code-review` 收尾。
+- **[implement](../../../../claude-code-market/plugins/mattpocock-skills-zh/skills/implement/SKILL.md)**：构建 spec 或 tickets 描述的工作，在事先约定的接缝执行 `/tdd`，先提交实现，再用 `/code-review` 审查，修复另行提交。
 - **[implement-spec](../../../../claude-code-market/plugins/mattpocock-skills-zh/skills/implement-spec/SKILL.md)**：在一个集成分支实现完整 spec。将 tickets 作为任务图，在所有已就绪的任务上并行派发实现子代理，最后以 `/code-review` 收尾。
 - **[wayfinder](../../../../claude-code-market/plugins/mattpocock-skills-zh/skills/wayfinder/SKILL.md)**：为超出单个代理会话容量的大块工作规划 issue tracker 上共享的决策 tickets 地图，逐项解决，直到通往目标的路径清楚。
 - **[retro](../../../../claude-code-market/plugins/mattpocock-skills-zh/skills/retro/SKILL.md)**：会话后建议改进编码代理的环境，包括导航、自动检查、编码规范、引导文件和工具，按严重程度排序。

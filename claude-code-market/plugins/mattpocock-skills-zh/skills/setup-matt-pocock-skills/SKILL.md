@@ -105,6 +105,8 @@ GitHub 或 GitLab 跟踪器需要可访问的仓库。用户选择其中之一�
 
 只有安装了 `triage` 且执行过 B 部分时，才包含 `### 分类标签` 子区块并写入 `docs/agents/triage-labels.md`；否则两者均省略。
 
+GitLab 项目的 `### Issue tracker` 摘要末尾写「使用 `pr` skill 撰写合并请求（MR）的描述」。
+
 执行过 B 部分且使用 GitHub 或 GitLab 时，为跟踪器缺少的每个已配置标签运行 `gh label create` 或 `glab label create`。
 
 随后以本 skill 目录中的种子模板为起点写入文档：
@@ -119,4 +121,4 @@ GitHub 或 GitLab 跟踪器需要可访问的仓库。用户选择其中之一�
 
 ### 5. 完成
 
-告诉用户设置已完成，并说明哪些工程类 skills 会读取这些文件。说明以后可以直接编辑 `docs/agents/*.md`；只有切换 issue 跟踪器或从头重新设置时才需要再次运行本 skill。
+告诉用户设置已完成，并说明可以直接编辑 `docs/agents/*.md`。切换 issue 跟踪器或从头重新设置时可再次运行本 skill。

@@ -1,6 +1,6 @@
 ---
 name: software-factory
-description: 设计软件工厂的共享词汇，涵盖它运行的任务和对接的服务。
+description: "设计软件工厂的共享词汇，涵盖它运行的任务和对接的服务。"
 disable-model-invocation: true
 ---
 
