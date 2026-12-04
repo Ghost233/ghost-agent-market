@@ -54,6 +54,8 @@ jobs:
                    package/skills/home-repo-run/SKILL.md \
                    package/skills/home-repo-issue-audit/SKILL.md \
                    package/skills/home-repo-spec-delivery/SKILL.md \
+                   package/skills/home-repo-wrap-up/SKILL.md \
+                   package/skills/home-repo-wrap-up/scripts/wrap-up.mjs \
                    package/skills/home-repo-issue-audit/scripts/audit-issues.mjs; do
             grep -qxF "$f" <<<"$listing" || { echo "tgz 缺少 $f" >&2; exit 1; }
           done

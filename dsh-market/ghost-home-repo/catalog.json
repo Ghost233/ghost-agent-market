@@ -44,6 +44,15 @@
         "userInvocable": true
       },
       "group": "home-repo"
+    },
+    {
+      "name": "home-repo-wrap-up",
+      "description": "收尾检查：按五道闸门核对一批任务是否真的做完——开发需求是否完成、PR 是否都合并、本地是否还有未提交、issue 是否该关、当前会话是否可以归档。带脚本做机械检查并给出每一项的修法。",
+      "invocation": {
+        "modelInvocable": true,
+        "userInvocable": true
+      },
+      "group": "home-repo"
     }
   ]
 }
