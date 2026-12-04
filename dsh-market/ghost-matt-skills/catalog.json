@@ -263,7 +263,16 @@
     },
     {
       "name": "spec-delivery",
-      "description": "使用 DSH 原生 agent team 并行实施已确认 spec，逐阶段审查、复盘并修复 P0/P1/P2，合并阶段 PR 后总审查并提交总 PR。用于完整开发交付；讨论或编辑本 skill 不启动开发。",
+      "description": "实施已确认的规格并逐阶段验收、审查、修复和交付。普通 DSH 根会话用原生 agent team；Home Repo 派单由 home-repo-spec-delivery 接入同一流程。讨论或编辑此 skill 时仅处理文档。",
+      "invocation": {
+        "modelInvocable": true,
+        "userInvocable": true
+      },
+      "group": "ghost-agent-skills"
+    },
+    {
+      "name": "simplify-design",
+      "description": "简化待交付的代码改动。实现完成后或用户要求简化 diff 时使用。以改动前的契约和已确认的规格为准，复用已有路径，移除重复实现和越界改动，验证受影响的行为。",
       "invocation": {
         "modelInvocable": true,
         "userInvocable": true
@@ -550,7 +559,12 @@
     {
       "source": "dsh-market/skills/spec-delivery/SKILL.md",
       "target": "skills/spec-delivery/SKILL.md",
-      "sha256": "30dc75f9c087ee30a16f53c545333abcb3957d76ea315f6d10395706ba5e7794"
+      "sha256": "01479827b5d26113af30e62fc92e572f6ba2d102338bbbed82f09c9a0c7d67e9"
+    },
+    {
+      "source": "dsh-market/skills/simplify-design/SKILL.md",
+      "target": "skills/simplify-design/SKILL.md",
+      "sha256": "19e53c6023c1aae765c3774fe037d8e0f60666b8225b1cbd5700dc98ccf976f5"
     }
   ]
 }

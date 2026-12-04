@@ -80,17 +80,17 @@ work_assign({ repo, issue, slug, instructions: [
   '按 TDD：先写失败测试，再实现，最后重构。',
   '只写自己的 worktree；主 checkout 与其他仓库只读。',
   '不要自行 git add/commit/切分支/合并——由 lead 统一操作。',
+  '回报前，用 simplify-design 对照派单基准、已确认的工单和本次 diff，完成简化和定向验证。',
   '完工回报四件事：workdir、改动文件清单、验收命令与真实退出码、未决问题。',
   '拿不准的需求先问 lead，不要扩大范围。',
 ].join('\n') })
 ```
 
-仓库内部有完整 spec、要第二层再带一个小队做完时：把 spec 原文贴进 issue 正文（工具会原样内联），
-派单时 `instructions` 写「按 home-repo-spec-delivery 执行」。第二层会读那个 skill，用
-`work_assign({task, shareWorktree:true})` 在自己 worktree 里并行第三层、只读审查、汇总回报。
+普通开发工单使用上述简化指引。若执行者无法加载 `simplify-design`，从本技能的安装目录读取 [随包简化正文](../home-repo-spec-delivery/references/simplify-design.md)，随派单传给执行者。
 
-不要指望在根会话里调 `spec-delivery`——它要求根会话 + 团队任务板 + 共享 checkout，
-与本框架冲突；`home-repo-spec-delivery` 就是它的 worktree 版。
+仓库内部有完整 spec、要第二层再带一个小队做完时：把 spec 原文贴进 issue 正文（工具会原样内联），
+派单时 `instructions` 写「按 home-repo-spec-delivery 执行」。第二层通过该入口运行
+`spec-delivery` 的 Home Repo 派单分支，在自己的 worktree 中使用 `work_assign` 组织交付。
 
 ### 可选：审查波
 
@@ -100,10 +100,12 @@ work_assign({ repo, issue, slug, instructions: [
 
 ## 第 3 步：每波执行
 
+开发工单通过 `instructions` 带上对应的简化指引。普通工单若未给出基准，由执行者在改动前记录工作树的 `HEAD`。
+
 ```
 work_verify({ mode: "snapshot", root: "<home>" })
 work_assign({ repo, issue, slug, instructions })   // 每个任务一次；name 用 impl-<repo>-<issue>；
-                                                    // instructions 就是上一节的纪律，可省
+                                                    // instructions 采用上一节对应的执行纪律
 ```
 
 派完就等完成通知（`delivery: parent`），**不要轮询**。收到后立刻核验：

@@ -15,7 +15,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 - **home-repo-coordinate**：协调协议本身（worktree 隔离、work_assign 派单、work_verify 核验）
 - **home-repo-run**：日常入口。一句「把这批做完」，自动体检 → 分波 → 派单 → 核验 → 汇报
 - **home-repo-issue-audit**：issue 规范与体检。归属/总 issue 引用/验收标准，带 `scripts/audit-issues.mjs`
-- **home-repo-spec-delivery**：第二层的交付模式。在自己的 worktree 里拆子任务、并行第三层、只读审查、汇总回报
+- **home-repo-spec-delivery**。第二层交付入口，使用现有 worktree 和派单权限执行 `spec-delivery`。独立安装时可使用随包的同源交付与简化正文。
 - **home-repo-wrap-up**：收尾检查。只查本批任务的五道闸门（开发需求、PR 合并、未提交、issue 关闭、会话归档），任何一项 FAIL 都不能说「做完了」
 
 ## 子仓库 Skill 发现
@@ -110,7 +110,7 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 - 每个 feature 在独立的 worktree 里开发
 - `work_assign` 用 `startActivation({ cwd })` 让子代理**真的从 worktree 启动**
 - `work_verify` 对照派单前记的基线，把不在预期范围内的改动标成 `CROSS`；不判定子任务是否完成
-- 第二层按 [home-repo-spec-delivery](skills/home-repo-spec-delivery/SKILL.md) 逐项核对产物与复跑结果；共享派单回执显示工作树实际分支，不创建新分支
+- 第二层从 [home-repo-spec-delivery](skills/home-repo-spec-delivery/SKILL.md) 进入 `spec-delivery`，按共用流程验收产物和复跑结果。共享派单回执显示工作树实际分支。
 - 边界靠核验兜底，不靠措辞
 
 ## 文档

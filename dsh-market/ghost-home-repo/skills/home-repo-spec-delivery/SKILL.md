@@ -1,121 +1,17 @@
 ---
 name: home-repo-spec-delivery
-description: 第二层执行负责人的交付模式：在自己的 worktree 里按 spec-delivery 的纪律组织交付（拆子任务、并行第三层、只读审查、修复复审、汇总回报）。由 work_assign 的 instructions 指定，替代根会话版的 spec-delivery。
+description: Home Repo 第二层的规格交付入口。由 work_assign 派单，使用当前 worktree 和第三层执行权限运行 spec-delivery 的共享流程。
 ---
 
-# 第二层的 spec 交付
+# Home Repo 第二层规格交付
 
-你是被 `work_assign` 派出来的第二层，已经在一个独立的 worktree 里，手上有一个 issue 的原文。
-这个 skill 规定你**怎么把这个 issue 做完**——不是再派一个跨仓库批次。
+1. 确认任务由 `work_assign` 派发，当前目录是工单的独立 worktree，分支和工单与派单一致。复用派单中内联的规格和工单，缺少必要决定时联系根 Lead。
+2. 如果当前会话提供 `spec-delivery`，用 `skill({ name: "spec-delivery" })` 加载。使用包含「Home Repo 派单」分支且在自测环节调用 `simplify-design` 的版本。其他情况下，从本 skill 的安装目录读取 [随包 spec-delivery 正文](references/spec-delivery.md)，执行其中的 Home Repo 分支。以本入口的工具和权限完成下方分工。
 
-> `spec-delivery` 那套要求根会话 + 团队任务板 + 共享 checkout，你在子会话里用不了。
-> 这里保留它的纪律（拆单、并行、审查、修复、证据），换成 worktree 内的做法。
+## 派单与权限
 
-## 0. 先确认你的处境
-
-```bash
-pwd                                  # 必须在 .../worktrees/<repo>/<issue>-<slug>
-git rev-parse --abbrev-ref HEAD      # 分支不对就停下，send_message 通知 lead
-gh issue view <issue> -R <owner/repo> --json title,body
-```
-
-缺验收标准就向 lead 要，不要自己猜；需求含糊就停在原地问，别扩范围。
-
-## 1. 拆子任务
-
-把 issue 拆成**互不重叠的文件/模块**，每个子任务一个第三层：
-
-```
-work_assign({
-  repo: '<repo>',
-  task: '子任务正文：改哪些文件、验收命令、完成标准',
-  shareWorktree: true,        // 与你共用这个 worktree
-  name: 'l3-tests',           // 小写字母数字连字符，唯一
-  instructions: [
-    '只改 tests/ 下的文件，不要碰 src/。',
-    '按 TDD：先写失败用例，再补实现所需的最小改动。',
-    '完工回报：workdir、改动文件、验收命令与退出码。',
-    '不要 git commit / 切分支。',
-  ].join('\n'),
-})
-```
-
-规则：
-
-- **并行上限 3 个**：并发槽位 8 是整棵树共享的，你占太多会挡住其他人
-- **文件归属必须写进 task/instructions**：共享 worktree 意味着没有工具级隔离，只有约定 + 你自己验收
-- 为每个子任务写清可复核的验收依据（单测、lint、构建或审查范围），不要依赖别的子任务先完成
-
-## 2. 逐项验收第三层产物
-
-派单前按子任务记录验收标准、预期产物（文件、测试或审查结论）及当前状态，避免把已有文件或同批其他人的改动算进去。共享派单返回的是当前真实分支，不会创建分支；若回执的目录或分支不对，先停下核对。
-
-每个第三层回执回来后，由你在共享 worktree **独立检查**，不只看完成状态或它给出的退出码：
-
-- **写入任务**：检查分配范围的实际 diff 和新增文件（未跟踪文件也要看），对照派单前的状态确认新增、修改或删除确实发生，运行覆盖该子任务的验收命令并记录实际退出码。多个子任务由同一条命令覆盖时，只运行一次，在每个子任务的记录里引用这次结果；独立检查产物的步骤不能合并。只有文件存在、只有口头结论、没有对应 diff/新增内容，都不能证明完成。
-- **只读任务**：不要求文件改动；检查回执是否给出了可复核的发现、文件与行号或可重复的验证结果。声称没有发现时，也要确认审查范围和运行过的检查。
-- **缺产物、没跑验收、结果失败或不符合标准**：把这一项留为未验收，将差项交回原执行者。不能因同批其他任务通过，或整批测试通过，就把它记成完成。
-
-每项记录：子任务名、确认过的产物或审查证据、你复跑的命令与结果（不适用时写原因）、是否通过。所有必需子任务逐项通过后再做集成验收。
-
-### 阶段推进
-
-| 阶段 | 你要做的 |
-|---|---|
-| 实现 | 派 1–3 个第三层并行；你只做协调与集成，不替他们改 |
-| 自测 | 逐项验收通过后再跑完整命令，记录真实退出码 |
-| 审查 | 另派一个**只读**第三层：`task` 里写「只按 diff 审查，输出 P0/P1/P2，不要改代码」 |
-| 修复 | 同类问题交给同一个实现者；两轮不过就向 lead 报阻塞 |
-
-审查者不要是写这段代码的那个人。审查结论要具体到文件与行号，不接受「看起来没问题」。
-
-## 3. git 由你做
-
-第三层**不做任何 git 写操作**，因为它们共享你的 worktree。你负责：
-
-```bash
-git status --short          # 确认改动都在预期范围
-git diff                    # 自己先看一遍
-git add -A && git commit -m "<type>(<scope>): <说明>"
-```
-
-提交身份按仓库 AGENTS.md（如 Ghost233 / only.yesc@gmail.com）。不推送、不合并、不开 PR——那是 lead 的事。
-
-## 3.5 收尾核界
-
-完工前跑一次边界核验，预期目录写你自己的 worktree。路径用 `pwd -P` 取——子会话 session header 里的 cwd 是 Home Repo 根，不是 worktree：
-
-```
-work_verify({ mode: 'check', worktrees: ['/绝对路径/worktrees/<repo>/<issue>-<slug>'] })
-```
-
-同一波有多个 worktree 时一次全部传入，否则同批其他 worktree 的正常改动会被判 CROSS。
-`work_verify` 只核对相对基线的改动边界；通过不代表第三层交付完成，也不替代逐项验收。
-
-报告里出现 CROSS 就回上一节用 `git status --short` 定位；属于第三层越界的，让它自己回退。
-
-## 4. 回报 lead
-
-固定六项，缺一项都算没做完：
-
-1. `workdir:` 一行，写你实际的工作目录
-2. 分支名与 commit（或「未提交，等 lead 指示」）
-3. 每个子任务的验收明细：证据、复跑结果和状态（含只读任务）
-4. 验收命令 + 真实退出码（原样贴，不要改写）
-5. 审查结论与已修/未修项
-6. 未决问题与建议的下一步
-
-## 5. 停下来找 lead 的五种情况
-
-- 验收标准缺失或自相矛盾
-- 需要改本仓库主 checkout 或其他仓库
-- 两个子任务的改动必然冲突且无法靠分工解决
-- 同一问题两轮修复仍未通过
-- 并发槽位不够（`ACTIVATION_LIMIT_REACHED`）
-
-## 不要做
-
-- 不要把 `spec-delivery` 再调一遍（它要根会话与团队任务板，你在子会话里）
-- 不要新建兄弟 worktree 来「隔离」子任务（共享本 worktree 才是这个模式）
-- 不要替第三层改代码；审不过就 send_message 让它自己回退
-- 不要动主 checkout、不要推送、不要合并
+- 用 `work_assign({ repo, task, shareWorktree: true, name, instructions })` 派第三层实现和只读审查。同一波最多三个，并受当前会话可用并发槽位限制。给实现成员明确写入文件和验收条件；给审查成员阶段基准、候选与规格指针。核对派单回执的 worktree 和分支。
+- 派实现任务时写明在回报前加载 `simplify-design`。若实现者无法调用该技能，从本入口安装目录读取 [随包简化正文](references/simplify-design.md)，将正文随实现任务传给它。
+- 第二层在当前 worktree 验收、集成、暂存本任务文件和提交。第三层在授权范围内写代码，由第二层统一执行 Git 写操作。根 Lead 负责推送、PR 和合并。需要改主 checkout、其他仓库或协调冲突时通知根 Lead。
+- 使用 `pwd -P` 获取实际 worktree 路径，回报前按派单约定执行 `work_verify`。同波边界由根 Lead 用全部预期 worktree 核验，若出现 CROSS 就定位实际越界改动。
+- 向根 Lead 回报实际 worktree、分支和提交、逐项验收结果、命令和真实退出码、审查及修复结果、未决问题。

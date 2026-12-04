@@ -1,7 +1,7 @@
 // dsh-ghost-home-repo 子仓库 skill 发现 Provider 冒烟测试。
 // 由 .github/workflows/release-dsh-home-repo.yml 在 validate 阶段执行。
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -62,6 +62,17 @@ assert.equal(deck.rank, 150);
 const def = await provider.get(nexus, { cwd: root });
 assert.ok(def.content.includes('步骤一'));
 assert.ok(!def.content.includes('---'));
+
+const deliveryCandidate = list.find(c => c.name === 'home-repo-spec-delivery');
+const delivery = await provider.get(deliveryCandidate, { cwd: root });
+assert.ok(delivery.content.includes('skill({ name: "spec-delivery" })'));
+const bundledDelivery = readFileSync(join(delivery.resourceBase.path, 'references/spec-delivery.md'));
+const sharedDelivery = readFileSync(new URL('../dsh-market/skills/spec-delivery/SKILL.md', import.meta.url));
+assert.deepEqual(bundledDelivery, sharedDelivery, 'Home Repo 随包流程必须与 spec-delivery 源一致');
+assert.match(delivery.content, /references\/simplify-design\.md/);
+const bundledSimplify = readFileSync(join(delivery.resourceBase.path, 'references/simplify-design.md'));
+const sharedSimplify = readFileSync(new URL('../dsh-market/skills/simplify-design/SKILL.md', import.meta.url));
+assert.deepEqual(bundledSimplify, sharedSimplify, 'Home Repo 随包简化正文必须与 simplify-design 源一致');
 
 // ---------- Home Repo 模式提示（system prompt runtime context） ----------
 const { homeModeText, findGhSwitch, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief } = plugin.__internals;

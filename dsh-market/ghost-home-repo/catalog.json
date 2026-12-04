@@ -38,7 +38,7 @@
     },
     {
       "name": "home-repo-spec-delivery",
-      "description": "第二层执行负责人的交付模式：在自己的 worktree 里按 spec-delivery 的纪律组织交付（拆子任务、并行第三层、只读审查、修复复审、汇总回报）。由 work_assign 的 instructions 指定，替代根会话版的 spec-delivery。",
+      "description": "Home Repo 第二层的规格交付入口。由 work_assign 派单，使用当前 worktree 和第三层执行权限运行 spec-delivery 的共享流程。",
       "invocation": {
         "modelInvocable": true,
         "userInvocable": true
