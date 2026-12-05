@@ -80,6 +80,15 @@
         "userInvocable": true
       },
       "group": "home-repo"
+    },
+    {
+      "name": "development-timeline",
+      "description": "工单创建后，为本轮全部开发任务生成可审阅的时间线。",
+      "invocation": {
+        "modelInvocable": false,
+        "userInvocable": true
+      },
+      "group": "home-repo"
     }
   ]
 }
