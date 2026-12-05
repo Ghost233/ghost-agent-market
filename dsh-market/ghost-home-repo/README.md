@@ -19,6 +19,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 - **home-repo-wrap-up**：收尾检查。只查本批任务的五道闸门（开发需求、PR 合并、未提交、issue 关闭、会话归档），任何一项 FAIL 都不能说「做完了」
 - **home-repo-cleanup-worktrees**：收尾检查全通过后，清理本任务已交付的 worktree 和分支。
 - **development-timeline**：手动调用，为本轮全部开发任务生成一棵可审阅的时间线，标出并行、串行和需求待确认项。
+- **review-development-timeline**：核对时间线与工单、适用交付流程及每一步的完成条件，可单独调用。
 
 - **pr-review-diagrams** 生成自包含的 PR 审查图 HTML，支持内置 Archify 和可选的 Cloudflare Pages 预览。
 - **check-pr-review-cf** 手动检查本机 Pages 部署凭据的配置状态。
@@ -45,7 +46,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 在 DSH profile 的 `package.json` 中加入依赖（指向 GitHub release 资产）：
 
 ```json
-"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.3.9/dsh-ghost-home-repo-0.3.9.tgz"
+"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.4.0/dsh-ghost-home-repo-0.4.0.tgz"
 ```
 
 并把 `"dsh-ghost-home-repo"` 加入 `dsh.profile.bundles`，然后 `pnpm install` 并重启 DSH。

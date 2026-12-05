@@ -89,6 +89,15 @@
         "userInvocable": true
       },
       "group": "home-repo"
+    },
+    {
+      "name": "review-development-timeline",
+      "description": "核对已有开发时间线是否覆盖本轮工单、交付流程和可执行步骤。",
+      "invocation": {
+        "modelInvocable": true,
+        "userInvocable": true
+      },
+      "group": "home-repo"
     }
   ]
 }
