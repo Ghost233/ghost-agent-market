@@ -46,7 +46,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 在 DSH profile 的 `package.json` 中加入依赖（指向 GitHub release 资产）：
 
 ```json
-"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.4.0/dsh-ghost-home-repo-0.4.0.tgz"
+"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.4.1/dsh-ghost-home-repo-0.4.1.tgz"
 ```
 
 并把 `"dsh-ghost-home-repo"` 加入 `dsh.profile.bundles`，然后 `pnpm install` 并重启 DSH。

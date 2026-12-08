@@ -41,7 +41,7 @@ window.__ModuleLoader__.load({
         let alive = true;
         (async () => {
           try {
-            const response = await remote.session.modelCatalog();
+            const response = await remote.models.catalog();
             if (!alive) return;
             if (response && response.ok) {
               const groups = response.value && response.value.groups ? response.value.groups : [];
@@ -122,7 +122,7 @@ window.__ModuleLoader__.load({
         const key = currentKey(tier);
         const known = options.some((option) => option.key === key);
         const children = [h('option', { key: '', value: '' }, '继承父会话')];
-        if (key && !known && catalogState === 'ready') {
+        if (key && !known) {
           children.push(h('option', { key: '__saved', value: key }, '（当前已保存）' + key.split(SEP).join(' / ')));
         }
         for (const option of options) {
@@ -131,7 +131,7 @@ window.__ModuleLoader__.load({
         return h('select', {
           style: control,
           value: key,
-          disabled: !snap.writable || saving || catalogState === 'loading',
+          disabled: !snap.writable || saving || catalogState !== 'ready',
           onChange: (event) => choose(tier, event.target.value),
         }, children);
       };
@@ -177,7 +177,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'configForms', 'remote', 'remote.session'],
+      inject: ['slots', 'configForms', 'remote', 'remote.models'],
       apply(ctx) {
         let disposeSlot;
         ctx.effect(() => {

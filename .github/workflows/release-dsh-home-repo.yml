@@ -11,6 +11,7 @@ on:
       - 'dsh-market/skills/simplify-design/**'
       - 'tooling/build-dsh-matt.mjs'
       - 'tests/test_dsh_home_repo_bundle.mjs'
+      - 'tests/test_dsh_home_repo_model_settings.mjs'
   workflow_dispatch:
 
 permissions:
@@ -38,6 +39,8 @@ jobs:
       - name: Smoke-test discovery provider
         timeout-minutes: 2
         run: node tests/test_dsh_home_repo_bundle.mjs
+      - name: Test model settings behavior
+        run: node tests/test_dsh_home_repo_model_settings.mjs
       - name: Pack bundle and stage release files
         shell: bash
         run: |
