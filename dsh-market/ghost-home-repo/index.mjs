@@ -276,48 +276,9 @@ const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const ORIGIN_GIT = /^git@github\.com:/;
 const ORIGIN_HTTPS = /^https:\/\/github\.com\//;
 
-// 一个 Home Repo 底下常有不同 GitHub 账号的仓库（Conso 系属于 Charlotte-765，
-// 而宿主 gh 默认登录 Ghost233）。仓库根或 Home Repo 根写一行 .ghswitch 声明账号，
-// 这里据此换 token；读不到就用宿主环境，行为和以前一致。
-const ghEnvCache = new Map();
-
-function readGhSwitch(dir) {
-  const file = join(dir, '.ghswitch');
-  if (!existsSync(file)) return '';
-  try {
-    const line = readFileSync(file, 'utf8').split(/\r?\n/).map((s) => s.trim()).find((s) => s && !s.startsWith('#'));
-    return line ?? '';
-  } catch {
-    return '';
-  }
-}
-
-// work_assign 传进来的常是 worktree 路径（.../Conso-Wallet-Trade.worktrees/124-x），
-// 而 .ghswitch 写在 Home Repo 根。只查本目录会永远读不到，所以要沿父目录往上找。
-const GH_SWITCH_WALK_LIMIT = 8;
-
-function findGhSwitch(startDir) {
-  let dir = resolve(startDir);
-  for (let i = 0; i < GH_SWITCH_WALK_LIMIT; i += 1) {
-    const account = readGhSwitch(dir);
-    if (account) return account;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return '';
-}
-
-async function ghEnvFor(...dirs) {
-  const account = dirs.map(findGhSwitch).find(Boolean) ?? '';
-  if (!account) return SCRIPT_ENV;
-  if (!ghEnvCache.has(account)) {
-    const token = await execFileAsync('gh', ['auth', 'token', '--user', account], { env: SCRIPT_ENV, timeout: 30000 })
-      .then((r) => r.stdout.trim())
-      .catch(() => '');
-    ghEnvCache.set(account, token ? { ...SCRIPT_ENV, GH_TOKEN: token } : SCRIPT_ENV);
-  }
-  return ghEnvCache.get(account);
+// 与 Station Bash 和侧栏终端共用发起会话的仓库账号。独立 DSH 沿用宿主环境。
+function ghEnvFor(ctx, sessionCwd) {
+  return ctx.get?.('stationGitHubAccount')?.environment(sessionCwd, SCRIPT_ENV) ?? SCRIPT_ENV;
 }
 
 /** 解析某个目录 origin 指向的 <owner>/<repo>；解析不出来返回空串。 */
@@ -328,10 +289,9 @@ async function repoSlugOf(dir) {
   return remote.replace(ORIGIN_GIT, '').replace(ORIGIN_HTTPS, '').replace(/\.git$/, '');
 }
 
-async function ghIssue(repo, issue, cwd) {
+async function ghIssue(issue, cwd, env) {
   const slug = await repoSlugOf(cwd);
   if (!slug) throw new Error(`无法从 ${cwd} 的 origin 解析出 <owner>/<repo>`);
-  const env = await ghEnvFor(cwd);
   const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', slug, '--json', 'title,body'], {
     env, timeout: 60000, maxBuffer: 8 << 20,
   });
@@ -341,11 +301,10 @@ async function ghIssue(repo, issue, cwd) {
 
 // 抓不到 issue 时最常见的成因：这个号是 Home Repo 的总 issue，不是子仓库的 issue。
 // 直接把事实摆出来，别让调用方在「404」里猜。
-async function issueOwnershipHint(root, repo, issue) {
+async function issueOwnershipHint(root, repo, issue, env) {
   try {
     const homeSlug = await repoSlugOf(root);
     if (!homeSlug) return '';
-    const env = await ghEnvFor(root);
     const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', homeSlug, '--json', 'title,number'], {
       env, timeout: 60000, maxBuffer: 8 << 20,
     });
@@ -539,10 +498,11 @@ function workAssignTool(ctx, config) {
       const label = issueId ? `${repo}#${issueId}` : `${repo}[${slug}]`;
 
       try {
+        const env = issueId ? ghEnvFor(ctx, headerCwd) : SCRIPT_ENV;
         if (!share && !existsSync(worktree)) {
           const newScript = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/new-worktree.sh', import.meta.url));
           await execFileAsync(SHELL, [newScript, repo, issueId || '-', slug, requestedBranch, '--root', root], {
-            env: SCRIPT_ENV, timeout: 180000, maxBuffer: 8 << 20,
+            env, timeout: 180000, maxBuffer: 8 << 20,
           });
         }
         let branch = requestedBranch;
@@ -558,9 +518,9 @@ function workAssignTool(ctx, config) {
         if (issueId) {
           let fetched;
           try {
-            fetched = await ghIssue(repo, issueId, worktree);
+            fetched = await ghIssue(issueId, worktree, env);
           } catch (error) {
-            const hint = await issueOwnershipHint(root, repo, issueId);
+            const hint = await issueOwnershipHint(root, repo, issueId, env);
             return { ok: false, error: `${error?.message ?? error}${hint}` };
           }
           prompt = buildBrief({ repo, issue: issueId, title: fetched.title, body: fetched.body, worktree, branch, mainCheckout, instructions: args.instructions });
@@ -653,18 +613,19 @@ function workIssueTool(ctx) {
       if (!slug) return { ok: false, error: `无法从 ${repoDir} 的 origin 解析出 <owner>/<repo>` };
 
       let linked = '';
+      const env = ghEnvFor(ctx, cwd);
       if (args.homeIssue !== undefined && args.homeIssue !== null && String(args.homeIssue).trim() !== '') {
         const homeSlug = await repoSlugOf(root);
         if (!homeSlug) return { ok: false, error: '给了 homeIssue，但 Home Repo 的 origin 解析不出 <owner>/<repo>' };
-        const env = await ghEnvFor(root);
         try {
           const raw = await execFileAsync('gh', ['issue', 'view', String(args.homeIssue), '--repo', homeSlug, '--json', 'number'], {
             env, timeout: 60000, maxBuffer: 8 << 20,
           });
           const found = JSON.parse(raw.stdout);
           linked = `关联 Home Repo 总 issue #${found.number ?? args.homeIssue}`;
-        } catch {
-          return { ok: false, error: `Home Repo（${homeSlug}）里没有 issue #${args.homeIssue}；先建总 issue，或去掉 homeIssue` };
+        } catch (error) {
+          const detail = error?.stderr?.trim() || error?.message || String(error);
+          return { ok: false, error: `无法读取 Home Repo（${homeSlug}）的 issue #${args.homeIssue}：${detail}` };
         }
       }
 
@@ -676,7 +637,7 @@ function workIssueTool(ctx) {
         if (typeof label === 'string' && label.trim()) argv.push('--label', label.trim());
       }
       try {
-        const { stdout } = await execFileAsync('gh', argv, { env: await ghEnvFor(repoDir, root), timeout: 120000, maxBuffer: 8 << 20 });
+        const { stdout } = await execFileAsync('gh', argv, { env, timeout: 120000, maxBuffer: 8 << 20 });
         const url = stdout.trim().split('\n').filter(Boolean).pop() ?? '';
         const matched = /\/issues\/(\d+)\s*$/.exec(url);
         return { ok: true, repo: slug, number: matched ? Number(matched[1]) : undefined, url };
@@ -794,4 +755,4 @@ export function apply(ctx, config) {
 }
 
 // 供冒烟测试直接断言内部规则；不参与运行时装配。
-export const __internals = { findHomeRoot, findGhSwitch, homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief, activationMode };
+export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief, activationMode };

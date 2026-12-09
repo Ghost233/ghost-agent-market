@@ -97,19 +97,34 @@ writeFileSync(join(wrapRepo, "README.md"), "fixture");
 fixtureGit("add", "README.md");
 fixtureGit("commit", "-q", "-m", "fixture");
 fixtureGit("remote", "add", "origin", "https://github.com/example/fixture.git");
+writeFileSync(join(wrapRepo, ".ghswitch"), "TargetAccount\n");
+fixtureGit("config", "core.excludesFile", join(wrapHome, "fixture-ignore"));
+writeFileSync(join(wrapHome, "fixture-ignore"), ".ghswitch\n");
 fixtureGit("update-ref", "refs/remotes/origin/main", "HEAD");
 fixtureGit("update-ref", "refs/remotes/origin/issue/101-example", "HEAD");
 const wrapWorktree = join(wrapHome, "fixture-worktree");
 fixtureGit("worktree", "add", "-q", "-b", "issue/101-example", wrapWorktree);
+const wrapGhCalls = join(wrapHome, "gh-calls.jsonl");
+const wrapProfile = join(wrapHome, "SessionAccount");
 writeFileSync(join(wrapBin, "gh"), ["#!/usr/bin/env node",
+  "require('node:fs').appendFileSync(process.env.WRAP_TEST_GH_CALLS, JSON.stringify({ args: process.argv.slice(2), profile: process.env.GH_CONFIG_DIR }) + '\\n');",
   "console.log(JSON.stringify({state: process.env.WRAP_TEST_ISSUE, title: 'fixture'}));", ""].join("\n"), { mode: 0o700 });
 const cleanupWrapScript = join(wrapSkill.resourceBase.path, "scripts/wrap-up.mjs");
 for (const [issueState, expectedGate] of [["OPEN", 1], ["CLOSED", 0]]) {
   const result = spawnSync(process.execPath, [cleanupWrapScript, "--root", wrapHome, "--issues", "FixtureRepo#101", "--json"], {
-    encoding: "utf8", env: { ...process.env, PATH: `${wrapBin}:${process.env.PATH}`, WRAP_TEST_ISSUE: issueState },
+    encoding: "utf8", env: {
+      ...process.env, PATH: `${wrapBin}:${process.env.PATH}`, GH_CONFIG_DIR: wrapProfile,
+      WRAP_TEST_ISSUE: issueState, WRAP_TEST_GH_CALLS: wrapGhCalls,
+    },
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(checkCleanupGates(JSON.parse(result.stdout)).status, expectedGate, `真实收尾报告 ${issueState} 的清理门禁`);
+}
+const wrapCalls = readFileSync(wrapGhCalls, "utf8").trim().split("\n").map(JSON.parse);
+assert.equal(wrapCalls.length, 2, "每次收尾只查询工单，不额外请求凭据");
+for (const call of wrapCalls) {
+  assert.deepEqual(call.args.slice(0, 2), ["issue", "view"]);
+  assert.equal(call.profile, wrapProfile, "收尾查询沿用 Bash 注入的账号");
 }
 const reviewTemplates = join(reviewSkill.resourceBase.path, 'templates');
 const reviewIndex = readFileSync(join(reviewTemplates, 'index.html'), 'utf8');
@@ -152,7 +167,7 @@ const sharedSimplify = readFileSync(new URL('../dsh-market/skills/simplify-desig
 assert.deepEqual(bundledSimplify, sharedSimplify, 'Home Repo 随包简化正文必须与 simplify-design 源一致');
 
 // ---------- Home Repo 模式提示（system prompt runtime context） ----------
-const { homeModeText, findGhSwitch, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief } = plugin.__internals;
+const { homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief } = plugin.__internals;
 writeFileSync(join(root, '.dsh-home-repo'), '{"kind":"home-repo","version":1}\n');
 
 const coordAgent = { session: { header: { cwd: root, delegationDepth: 0 } } };
@@ -382,17 +397,6 @@ assigned = await wdTool.execute({ repo: 'GhostNexus', task: 'x', shareWorktree: 
 assert.equal(assigned.ok, false, '根会话即使 header.cwd 与 workingDirectory 同值也不能共享');
 
 
-// ---------- .ghswitch：worktree 里也要能找到 Home Repo 根的声明 ----------
-// 真实形态：.ghswitch 在 Home Repo 根，work_assign 传进来的是 <repo>.worktrees/<slug> 路径。
-const switchHome = join(root, 'switch-home');
-const switchWt = join(switchHome, 'Repo.worktrees', '7-slug');
-mkdirSync(switchWt, { recursive: true });
-assert.equal(findGhSwitch(switchWt), '', '没有 .ghswitch 时返回空串');
-writeFileSync(join(switchHome, '.ghswitch'), '# 注释行\nCharlotte-765\n');
-assert.equal(findGhSwitch(switchWt), 'Charlotte-765', 'worktree 里沿父目录找到 Home Repo 根的账号');
-assert.equal(findGhSwitch(switchHome), 'Charlotte-765', 'Home Repo 根自身也能读到');
-writeFileSync(join(switchWt, '.ghswitch'), 'Local-Account\n');
-assert.equal(findGhSwitch(switchWt), 'Local-Account', '就近的声明优先，不被上层覆盖');
 // ---------- wrap-up：五道闸门 ----------
 const wrapScript = fileURLToPath(new URL('../dsh-market/ghost-home-repo/skills/home-repo-wrap-up/scripts/wrap-up.mjs', import.meta.url));
 
@@ -486,6 +490,77 @@ assert.ok(mergedWrap.stdout.includes('会话归档  [OK]'), '已推送并合并�
 const noPlan = runWrap(mergedHome);
 assert.equal(noPlan.code, 2, '不给清单时退出码为 2');
 assert.ok(noPlan.stdout.includes('只查本批任务'), '报错说明为什么不给清单就不跑: ' + noPlan.stdout);
+
+// 工单工具在宿主进程运行，必须把 Station 的会话账号交给实际 gh 子进程。
+const accountHome = makeRepo('account-home');
+const accountRepo = makeRepo('account-home/FixtureRepo');
+execFileSync('git', ['-C', accountHome, 'remote', 'add', 'origin', 'https://github.com/example/home.git']);
+execFileSync('git', ['-C', accountRepo, 'remote', 'add', 'origin', 'https://github.com/example/child.git']);
+writeFileSync(join(accountHome, '.ghswitch'), 'SessionAccount\n');
+writeFileSync(join(accountRepo, '.ghswitch'), 'TargetAccount\n');
+const cwdOtherAccount = makeRepo('other-account');
+const cwdMissingAccount = makeRepo('missing-account');
+const accountBin = join(root, 'account-bin');
+const accountLog = join(root, 'account-calls.jsonl');
+mkdirSync(accountBin);
+writeFileSync(join(accountBin, 'gh'), [
+  '#!/usr/bin/env node',
+  'const args = process.argv.slice(2);',
+  'const profile = process.env.GH_CONFIG_DIR;',
+  'const slug = args[args.indexOf("--repo") + 1];',
+  'require("node:fs").appendFileSync(process.env.DSH_TEST_GH_CALLS, JSON.stringify({ args, profile }) + "\\n");',
+  'if (profile === "Missing") { console.error("gh auth login required"); process.exit(1); }',
+  'if (args[0] !== "issue") process.exit(3);',
+  'if (args[1] === "create") { console.log("https://github.com/" + slug + "/issues/9"); process.exit(0); }',
+  'if (args[2] === "404" && slug === "example/child") { console.error("issue unavailable"); process.exit(1); }',
+  'console.log(JSON.stringify({ number: Number(args[2]), title: "Fixture", body: "Fixture body" }));',
+  '',
+].join('\n'), { mode: 0o700 });
+const profilesByCwd = new Map([[accountHome, 'SessionAccount'], [cwdOtherAccount, 'OtherAccount'], [cwdMissingAccount, 'Missing']]);
+const accountActivations = [];
+const accountCtx = {
+  get(name) {
+    if (name === 'stationGitHubAccount') return {
+      environment(cwd, env) {
+        assert.ok(profilesByCwd.has(cwd), `账号必须按发起会话查找，收到 ${cwd}`);
+        return { ...env, PATH: `${accountBin}:${env.PATH}`, GH_CONFIG_DIR: profilesByCwd.get(cwd), DSH_TEST_GH_CALLS: accountLog };
+      },
+    };
+    if (name === 'subagents') return {
+      async startActivation(opts) { accountActivations.push(opts); return { name: opts.name }; },
+    };
+  },
+};
+const accountExec = (cwd) => ({ agent: { session: { header: { cwd } } } });
+const accountIssues = workIssueTool(accountCtx);
+const accountAssign = workAssignTool(accountCtx, {});
+const issueArgs = { root: accountHome, repo: 'FixtureRepo', title: '模拟工单', homeIssue: '6' };
+const results = await Promise.all([
+  accountIssues.execute(issueArgs, accountExec(accountHome)),
+  accountIssues.execute({ ...issueArgs, homeIssue: '7', dryRun: true }, accountExec(cwdOtherAccount)),
+]);
+assert.deepEqual(results.map((result) => result.ok), [true, true]);
+assert.equal(results[0].number, 9);
+const missingAccountResult = await accountIssues.execute({ ...issueArgs, homeIssue: '8', dryRun: true }, accountExec(cwdMissingAccount));
+assert.equal(missingAccountResult.ok, false);
+assert.match(missingAccountResult.error, /gh auth login required/);
+const task = { root: accountHome, repo: 'FixtureRepo', issue: '9', name: 'account-assignment' };
+const assignedAccount = await accountAssign.execute(task, accountExec(accountHome));
+assert.equal(assignedAccount.ok, true, assignedAccount.error);
+assert.match(accountActivations[0].prompt[0].text, /Fixture body/);
+const wrongIssue = await accountAssign.execute({ ...task, issue: '404' }, accountExec(accountHome));
+assert.equal(wrongIssue.ok, false);
+assert.match(wrongIssue.error, /属于 Home Repo/);
+const accountCalls = readFileSync(accountLog, 'utf8').trim().split('\n').map(JSON.parse);
+const profileForIssue = { 6: 'SessionAccount', 7: 'OtherAccount', 8: 'Missing', 9: 'SessionAccount', 404: 'SessionAccount' };
+for (const { args, profile } of accountCalls) {
+  assert.equal(args[0], 'issue', '插件直接运行工单命令，无需查询凭据');
+  assert.equal(profile, args[1] === 'create' ? 'SessionAccount' : profileForIssue[args[2]]);
+}
+assert.equal(accountCalls.filter(({ args }) => args[2] === '8').length, 1, '认证失败后不回退宿主账户');
+assert.equal(accountCalls.filter(({ args }) => args[2] === '9').length, 3, '建 worktree 时的查询与派单读取使用同一账号');
+assert.equal(accountCalls.filter(({ args }) => args[2] === '404' && args.includes('example/home')).length, 1, '归属提示查询使用同一账号');
+
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 
 // 显式关闭 watcher 并退出：Linux 上 fs.watch 递归监听可用且可能拖住事件循环，

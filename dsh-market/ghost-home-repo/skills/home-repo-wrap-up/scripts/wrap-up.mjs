@@ -95,32 +95,9 @@ function baseBranchOf(repoDir) {
   return head ? head.replace('refs/remotes/origin/', '') : '';
 }
 
-/**
- * 读 .ghswitch 声明的账号：先看仓库目录，再看 Home Repo 根。
- * Conso 系的仓库属于 Charlotte-765，而宿主 gh 默认登录 Ghost233，
- * 不换 token 就查不到 issue/PR（"Could not resolve to a Repository"）。
- */
-function accountOf(root, repoDir) {
-  for (const dir of [repoDir, root]) {
-    const file = join(dir, '.ghswitch');
-    if (!existsSync(file)) continue;
-    const name = readFileSync(file, 'utf8').split(/\r?\n/).map((s) => s.trim()).find((s) => s && !s.startsWith('#'));
-    if (name) return name;
-  }
-  return '';
-}
-
-const tokenCache = new Map();
-function tokenEnv(account) {
-  if (!account) return process.env;
-  if (!tokenCache.has(account)) tokenCache.set(account, run('gh', ['auth', 'token', '--user', account]));
-  const token = tokenCache.get(account);
-  return token ? { ...process.env, GH_TOKEN: token } : process.env;
-}
-
-function ghJson(ghArgs, env) {
+function ghJson(ghArgs) {
   try {
-    const out = execFileSync('gh', ghArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env, timeout: 30000 });
+    const out = execFileSync('gh', ghArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000 });
     return JSON.parse(out);
   } catch {
     return undefined;
@@ -204,8 +181,6 @@ for (const name of repoNames) {
   const repoReal = realPath(dir);
   const slug = gitSlug(dir);
   const base = baseBranchOf(dir);
-  const account = accountOf(root, dir);
-  const env = tokenEnv(account);
   if (args.fetch && slug) run('git', ['-C', dir, 'fetch', 'origin', '--prune'], dir);
 
   const mainDirty = run('git', ['-C', dir, 'status', '--porcelain'], dir).split('\n').filter(Boolean).length;
@@ -239,7 +214,7 @@ for (const name of repoNames) {
   const needPr = worktrees.filter((w) => !w.isMain && !w.merged);
   const prs = {};
   if (needPr.length && slug) {
-    const list = ghJson(['pr', 'list', '--repo', slug, '--state', 'all', '--limit', '200', '--json', 'number,state,headRefName'], env);
+    const list = ghJson(['pr', 'list', '--repo', slug, '--state', 'all', '--limit', '200', '--json', 'number,state,headRefName']);
     const byHead = new Map();
     for (const pr of Array.isArray(list) ? list : []) {
       if (!byHead.has(pr.headRefName)) byHead.set(pr.headRefName, pr);
@@ -250,7 +225,7 @@ for (const name of repoNames) {
     }
   }
 
-  repos[name] = { missing: false, dir, slug, base, account, mainDirty, worktrees, prs };
+  repos[name] = { missing: false, dir, slug, base, mainDirty, worktrees, prs };
 }
 
 // issue 状态：只查清单里的号
@@ -261,7 +236,7 @@ for (const task of tasks) {
     issues[task.repo + '#' + task.issue] = { state: 'UNKNOWN' };
     continue;
   }
-  const view = ghJson(['issue', 'view', String(task.issue), '--repo', repo.slug, '--json', 'number,state,title'], tokenEnv(repo.account));
+  const view = ghJson(['issue', 'view', String(task.issue), '--repo', repo.slug, '--json', 'number,state,title']);
   issues[task.repo + '#' + task.issue] = view ? { state: view.state, title: view.title } : { state: 'NOT_FOUND' };
 }
 

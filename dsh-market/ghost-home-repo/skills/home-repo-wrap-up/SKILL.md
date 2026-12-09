@@ -57,14 +57,7 @@ node <skill目录>/scripts/wrap-up.mjs --root <home> --issues "..." --json
 
 ## GitHub 账号
 
-脚本读仓库根或 Home Repo 根的 `.ghswitch`，用那个账号的 token 查 issue/PR。
-
-**这是 Conso 系仓库的必需项**：宿主 gh 默认登录 Ghost233，查 `Conso-xFinite/*` 会报
-`Could not resolve to a Repository`。在 Home Repo 根写一行账号名就够了，脚本对所有子仓库生效。
-
-注意这只覆盖**本 skill 的脚本**。`work_assign` 抓 issue 走的是插件自己的 `ghIssue()`，
-它读宿主进程环境、不读 `.ghswitch`，所以派单前要么在 DSH 启动环境里导出 `GH_TOKEN`，
-要么直接用 `task` 模式内联任务文本。
+在 Station 原生 Bash 运行收尾脚本。Station 依据发起会话仓库的 `.ghswitch` 注入 `GH_CONFIG_DIR`，收尾脚本和工单工具都使用该账号。遇到明确的认证错误时，核对当前会话的 `.ghswitch` 与对应账号目录，再复跑失败的命令。
 
 ## 结果怎么用
 
@@ -73,7 +66,7 @@ node <skill目录>/scripts/wrap-up.mjs --root <home> --issues "..." --json
 | 报告里出现 | 怎么修 |
 |---|---|
 | worktree/主检出不干净 | `git status` 看清楚，该提交的提交；确认是垃圾的删掉 |
-| 分支未推送 | `git push -u origin <branch>`（账号不对就先 `gh auth switch`） |
+| 分支未推送 | `git push -u origin <branch>`。若 HTTPS 认证报错，核对该仓库的 Git 凭据助手和本次会话注入的账号。 |
 | 无 PR 且提交不在基线 | `gh pr create --base test`，正文写清验收证据 |
 | PR 仍 OPEN/DRAFT | 审查通过后合并；Draft 先转正 |
 | issue 仍 OPEN 但代码已合并 | 关掉它，并在评论里写合并提交或 PR 号 |
