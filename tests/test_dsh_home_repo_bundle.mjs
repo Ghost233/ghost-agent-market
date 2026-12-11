@@ -62,7 +62,12 @@ for (const [name, modelInvocable] of [['pr-review-diagrams', true], ['check-pr-r
 }
 const timelineSkill = await provider.get(list.find(c => c.name === 'development-timeline'), { cwd: root });
 assert.match(timelineSkill.content, /review-development-timeline/, '生成时间线后接入复查');
-const reviewSkill = await provider.get(list.find(c => c.name === 'pr-review-diagrams'), { cwd: root });
+const reviewCandidate = list.find(c => c.name === 'pr-review-diagrams');
+const reviewSkill = await provider.get(reviewCandidate, { cwd: root });
+const reviewFrontmatter = readFileSync(join(reviewSkill.resourceBase.path, 'SKILL.md'), 'utf8').split('---', 2)[1];
+assert.equal(reviewFrontmatter.match(/^description: (.+)$/m)?.[1], reviewCandidate.description, '插件目录和技能文件披露同一个触发条件');
+assert.match(reviewCandidate.description, /PR 正文.*创建 PR.*推送新候选前，须先加载本技能/);
+assert.match(reviewCandidate.description, /「证据」附可下载的 HTML 归档/);
 const cleanupSkill = await provider.get(list.find(c => c.name === 'home-repo-cleanup-worktrees'), { cwd: root });
 assert.deepEqual(cleanupSkill.invocation, { modelInvocable: true, userInvocable: true });
 const gateChecker = join(cleanupSkill.resourceBase.path, 'scripts/check-gates.mjs');
@@ -234,41 +239,49 @@ const wtB = join(root, 'worktrees', 'GhostNexus', '2-b');
 execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-q', wtA, '-b', 'issue/1-a']);
 execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-q', wtB, '-b', 'issue/2-b']);
 
-// ---------- apply()：模式提示确实注册到 systemPrompt ----------
-let registered;
-plugin.apply({
-  skills: { registerProvider() {} },
-  tools: { register() {} },
-  inject(services, install) {
-    if (!services.includes('systemPrompt')) return;
-    install({
-      effect: (fn) => fn(),
-      systemPrompt: { context: (contribution) => { registered = contribution; return () => {}; } },
-    });
-  },
-});
+// ---------- apply()：通过实际注册的 systemPrompt 文本核对角色和 PR 交付提示 ----------
+function registerPrompt(config) {
+  let registered;
+  plugin.apply({
+    skills: { registerProvider() {} },
+    tools: { register() {} },
+    inject(services, install) {
+      if (!services.includes('systemPrompt')) return;
+      install({
+        effect: (fn) => fn(),
+        systemPrompt: { context: (contribution) => { registered = contribution; return () => {}; } },
+      });
+    },
+  }, config);
+  return registered;
+}
+const registered = registerPrompt({ announceMode: false });
 assert.ok(registered, 'apply() 注册了 systemPrompt runtime context');
 assert.equal(registered.name, 'ghost-home-repo:mode', 'context 名字稳定（重复注册会冲突）');
 assert.equal(typeof registered.text, 'function', '文本按 agent 动态生成');
-assert.equal(registered.text({ agent: coordAgent }), '', '注册了但未开启时文本为空');
+const prSkillCall = 'skill({ name: "pr-review-diagrams" })';
+const prText = registered.text({ agent: coordAgent });
+assert.ok(prText.includes(prSkillCall), '根会话关闭模式说明时仍会收到 PR 交付提示');
+assert.doesNotMatch(prText, /模式：协调者/);
+assert.match(prText, /编写 PR 正文、创建 PR 或推送新候选前/);
+for (const cwd of [repoDir, wtA]) {
+  const agent = { session: { header: { cwd, delegationDepth: 0 } } };
+  assert.ok(registered.text({ agent }).includes(prSkillCall), '子仓库和 worktree 的独立根会话也能收到提示');
+}
+const outsideAgent = { session: { header: { cwd: tmpdir(), delegationDepth: 0 } } };
+assert.equal(registered.text({ agent: execAgent }), '', '派单执行者不负责 PR');
+assert.equal(registered.text({ agent: outsideAgent }), '', '框架外会话无 PR 提示');
+assert.equal(registerPrompt({ activation: 'always' }).text({ agent: outsideAgent }), '', '全局协调模式不扩大 PR 提示范围');
+assert.equal(registerPrompt({ activation: 'never' }).text({ agent: coordAgent }), '', '停用 Home Repo 时关闭 PR 提示');
 
-// 明确开启后才真正注入
-let announced;
-plugin.apply({
-  skills: { registerProvider() {} },
-  tools: { register() {} },
-  inject(services, install) {
-    if (!services.includes('systemPrompt')) return;
-    install({
-      effect: (fn) => fn(),
-      systemPrompt: { context: (contribution) => { announced = contribution; return () => {}; } },
-    });
-  },
-}, ON);
+const announced = registerPrompt(ON);
 assert.ok(announced, '开启后仍注册同一个 context');
 assert.ok(announced.text({ agent: coordAgent }).includes('协调者'), '开启后协调者拿到模式块');
-assert.ok(announced.text({ agent: execAgent }).includes('第 3 层执行者'), '开启后子代理拿到执行者块');
-assert.equal(announced.text({ agent: { session: { header: { cwd: tmpdir() } } } }), '', '框架外仍为空串');
+assert.ok(announced.text({ agent: coordAgent }).includes(prSkillCall));
+const announcedExecText = announced.text({ agent: execAgent });
+assert.ok(announcedExecText.includes('第 3 层执行者'), '开启后子代理拿到执行者块');
+assert.ok(!announcedExecText.includes(prSkillCall));
+assert.equal(announced.text({ agent: outsideAgent }), '', '框架外仍为空串');
 
 const verify = workVerifyTool();
 let report = await verify.execute({ mode: 'snapshot', root }, shellExec);

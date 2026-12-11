@@ -56,7 +56,7 @@
     },
     {
       "name": "pr-review-diagrams",
-      "description": "创建 PR 或更新审查候选时在本地生成并交付 Archify 审查图。也用于开工前的规格预览。",
+      "description": "编写 Home Repo 的 PR 正文、创建 PR 或推送新候选前，须先加载本技能。为候选提交在本地生成或更新审查图，并在 PR 正文「证据」附可下载的 HTML 归档。也用于开工前的规格预览。",
       "invocation": {
         "modelInvocable": true,
         "userInvocable": true

@@ -129,6 +129,11 @@ function homeModeText(agent, config) {
   ].join('\n');
 }
 
+const PR_DELIVERY_PROMPT = [
+  '## Home Repo PR 交付',
+  '编写 PR 正文、创建 PR 或推送新候选前，调用 `skill({ name: "pr-review-diagrams" })` 并按技能交付审查图。',
+].join('\n');
+
 // ---------- work_verify：跨仓库改动边界核查 ----------
 // 不依赖任何 DSH 包：直接构造 ToolDefinition（name/description/parameters/output/execute）。
 function workVerifyTool() {
@@ -667,8 +672,7 @@ export function apply(ctx, config) {
     ctx.inject(['settings'], (child) => {
       child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
     });
-    // 每个 agent 的 system prompt 里都会写明「你在 Home Repo 模式里、你是第几层、边界是什么」。
-    // 装配按当前 agent 的 cwd/深度实时生成，所以普通会话不会被污染，子代理也能看到自己的身份。
+    // 模式说明按需显示。PR 交付提示随 Home Repo 根会话加载。
     ctx.inject(['systemPrompt'], (child) => {
       if (typeof child.systemPrompt?.context !== 'function') return;
       child.effect(() => child.systemPrompt.context({
@@ -676,7 +680,14 @@ export function apply(ctx, config) {
         order: 118,
         interpolate: false,
         required: false,
-        text: (context) => homeModeText(context?.agent, config),
+        text: (context) => {
+          const agent = context?.agent;
+          const modeText = homeModeText(agent, config);
+          if (activationMode(config) === 'never' || agentDepth(agent) !== 0 || !findHomeRoot(agentCwd(agent))) {
+            return modeText;
+          }
+          return [modeText, PR_DELIVERY_PROMPT].filter(Boolean).join('\n\n');
+        },
       }));
     });
   }
