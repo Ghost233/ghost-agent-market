@@ -47,7 +47,7 @@
     },
     {
       "name": "home-repo-wrap-up",
-      "description": "收尾检查：按五道闸门核对一批任务是否真的做完——开发需求是否完成、PR 是否都合并、本地是否还有未提交、issue 是否该关、当前会话是否可以归档。带脚本做机械检查并给出每一项的修法。",
+      "description": "收尾本批 Home Repo 任务时，检查 Git 交付和会话归档闸门。涉及 GCM 时，按本批确认的管理目录核对测试证据和资源收尾。",
       "invocation": {
         "modelInvocable": true,
         "userInvocable": true

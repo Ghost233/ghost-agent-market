@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -7,7 +8,7 @@ export const inject = ['agents', 'goals', 'commands', 'agentDefaultModel', 'tool
 const ref = ({ id, revision }) => ({ id, revision })
 
 export function apply(ctx, config) {
-  const { directory, disabled, web, wrapUp } = config
+  const { directory, disabled, web, wrapUp, homeRepoWrapUp } = config
   const trace = join(directory, 'mcp.jsonl')
   const evidence = join(directory, 'events.jsonl')
   const log = event => appendFileSync(evidence, JSON.stringify(event) + '\n')
@@ -178,8 +179,138 @@ export function apply(ctx, config) {
     assert.equal((await report(changed)).status, "checked")
     log({ event: "explicit-review", noGoal: true, previewWrites: 0, partialWrites: 0, sameState: "acknowledged", changedState: "checked" })
   }
+  async function testHomeRepoWrapUp(project) {
+    const agent = await create(project)
+    async function load(name) {
+      const paper = await tool(agent, "skill", { name })
+      assert.equal(paper.provider, "ghost-home-repo")
+      assert.equal(paper.resourceBase.path, join(directory, "ghost-home-repo", "skills", name) + "/")
+      assert.equal(paper.content, readFileSync(join(paper.resourceBase.path, "SKILL.md"), "utf8").split("---\n", 3)[2])
+      log({ event: "skill/tool-result", skill: name, provider: paper.provider, sourceVerified: true })
+      return paper
+    }
+    const { content: runSkill } = await load("home-repo-run")
+    assert.match(runSkill.split("## 第 5 步：收尾")[1], /skill\(\{ name: "home-repo-wrap-up" \}\)/)
+    const wrap = await load("home-repo-wrap-up")
+    assert.ok(wrap.content.includes('skill({ name: "gcm-wrap-up" })'))
+    const { content: cleanupSkill, resourceBase } = await load("home-repo-cleanup-worktrees")
+    const removal = cleanupSkill.indexOf("`git worktree remove")
+    assert.ok(removal > 0)
+    assert.match(cleanupSkill.slice(0, removal), /skill\(\{ name: "gcm-wrap-up" \}\)/)
+    await load("gcm-wrap-up")
+    assert.equal(calls().length, 0)
+
+    const gcm = async (name, args) => (await tool(agent, `mcp__ghost-container-manager__${name}`, args)).structuredContent
+    const help = async name => (await gcm("gcm_help", { tool: name })).tool.inputSchema.properties
+    const call = (name, args) => gcm("gcm_call", { tool: name, arguments: args })
+    const preview = path => call("project_cleanup_plan", { path, mode: "workspace" })
+    const repo = join(directory, "fixture")
+    const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=Ghost233", "-c",
+      "user.email=only.yesc@gmail.com", ...args], { encoding: "utf8" }).trim()
+    execFileSync("git", ["init", "--quiet", "--initial-branch=main", repo])
+    const tree = git("write-tree")
+    const base = git("commit-tree", tree, "-m", "Fixture baseline")
+    git("update-ref", "refs/heads/main", base)
+    git("update-ref", "refs/remotes/origin/main", base)
+    const topic = git("commit-tree", tree, "-p", base, "-m", "Fixture task")
+    git("worktree", "add", "--quiet", "-b", "issue/1-in-batch", project, topic)
+    const sibling = join(directory, "adjacent-worktree")
+    git("worktree", "add", "--quiet", "-b", "issue/2-adjacent", sibling, base)
+    writeFileSync(join(sibling, "outside-batch.txt"), "keep")
+    const gitCheck = spawnSync(process.execPath, [join(wrap.resourceBase.path, "scripts", "wrap-up.mjs"),
+      "--root", directory, "--issues", "fixture#1", "--json"], { encoding: "utf8" })
+    assert.equal(gitCheck.status, 1, gitCheck.stderr)
+    const { tasks, gates } = JSON.parse(gitCheck.stdout)
+    assert.deepEqual(tasks, [{ repo: "fixture", issue: 1 }])
+    assert.ok(gates[2].some(row => row.sev === "FAIL" && row.text.includes("issue/1-in-batch")))
+    assert.ok(!gitCheck.stdout.includes("issue/2-adjacent"))
+    const gitReport = join(directory, "git-report.json")
+    writeFileSync(gitReport, gitCheck.stdout)
+    const gitGate = spawnSync(process.execPath, [join(resourceBase.path, "scripts", "check-gates.mjs"), gitReport], { encoding: "utf8" })
+    assert.equal(gitGate.status, 1)
+    const { ready, blockedGates } = JSON.parse(gitGate.stdout)
+    assert.equal(ready, false)
+    assert.ok(blockedGates.includes("2"))
+    log({ event: "git-gates/result", wrapExitCode: gitCheck.status, checkExitCode: gitGate.status, blockedGates, adjacentWorktreeExcluded: true })
+
+    await scenario("pre-merge-readonly-keep", async before => {
+      assert.ok((await help("project_cleanup_plan")).mode.enum.includes("workspace"))
+      const plan = await preview(project)
+      assert.equal(plan.path, project)
+      assert.equal(plan.executable, false)
+      assert.deepEqual(calls().slice(before).map(item => item.arguments.arguments), [undefined, { path: project, mode: "workspace" }])
+    })
+    await scenario("legacy-no-workspace-capability", async before => {
+      const marker = join(directory, "legacy")
+      writeFileSync(marker, "")
+      assert.equal((await help("project_cleanup_plan")).mode, undefined)
+      unlinkSync(marker)
+      assert.equal(calls().length, before + 1)
+    })
+    await scenario("long-term-retention", async before => {
+      const { candidates, retained } = await preview(join(directory, "retained"))
+      assert.deepEqual(candidates, [])
+      assert.deepEqual(retained, [{ id: "protected", reason: "long-term retention" }])
+      assert.equal(calls().length, before + 1)
+      log({ event: "resources/result", directory: "retained", retained })
+    })
+
+    const business = []
+    const archive = join(directory, "business-test-results.json")
+    for (const preauthorized of [true, false]) {
+      const path = preauthorized ? project : join(directory, "manual")
+      await scenario(preauthorized ? "partial-release" : "manual-approved-subset", async before => {
+        const observed = await preview(path)
+        const exitCode = preauthorized ? 0 : 7
+        const test = spawnSync(process.execPath, ["-e", `process.exit(${exitCode})`], { cwd: path })
+        assert.equal(test.status, exitCode)
+        business.push({ path, exitCode: test.status })
+        writeFileSync(archive, JSON.stringify(business))
+        assert.deepEqual(JSON.parse(readFileSync(archive, "utf8")), business)
+        log({ event: "business-tests/archived", directory: path.split("/").at(-1), exitCode: test.status })
+        for (const name of ["project_cleanup_plan", "project_cleanup_execute"]) assert.ok((await help(name)).preauthorized)
+        assert.ok((await help("project_cleanup_records")).planId)
+        const flags = preauthorized ? { preauthorized: true } : {}
+        const plan = await call("project_cleanup_plan", { path, mode: "workspace", prepareApproval: true, ...flags })
+        assert.equal(plan.path, observed.path)
+        assert.equal(plan.executable, true)
+        assert.equal(plan.requiresApproval, !preauthorized)
+        assert.deepEqual(plan.candidates, observed.candidates)
+        assert.deepEqual(plan.retained, observed.retained)
+        const approved = preauthorized ? plan.candidates.map(item => item.id) : [plan.candidates[0].id]
+        const ref = { path, planId: plan.planId }
+        assert.deepEqual((await call("project_cleanup_execute", { ...ref, approved, ...flags })).pending, approved)
+        const first = await call("project_cleanup_records", ref)
+        assert.equal(first.records[0].status, "submitted")
+        assert.ok(first.hasMore)
+        const last = await call("project_cleanup_records", { ...ref, offset: first.nextOffset })
+        assert.equal(last.hasMore, false)
+        assert.deepEqual(last.records.map(({ status, observation }) => [status, observation]),
+          preauthorized ? [["deleted", "absent"], ["failed", "present"]] : [["deleted", "absent"]])
+        assert.ok(existsSync(path))
+        const writes = calls().slice(before).filter(item => item.name === "gcm_call" &&
+          (item.arguments.arguments?.prepareApproval || item.arguments.tool === "project_cleanup_execute"))
+        assert.deepEqual(writes.map(item => item.arguments.tool), ["project_cleanup_plan", "project_cleanup_execute"])
+        log({ event: "resources/result", planId: plan.planId, approved, records: last.records, retained: plan.retained, workspacePresent: true })
+      })
+    }
+    await scenario("disconnected-test-evidence-preserved", async () => {
+      writeFileSync(join(directory, "offline"), "")
+      await assert.rejects(help("project_cleanup_plan"))
+      assert.deepEqual(JSON.parse(readFileSync(archive, "utf8")), business)
+      log({ event: "resources/result", directory: "project", status: "unchecked", reason: "MCP disconnected" })
+    })
+    const batch = new Set([project, join(directory, "retained"), join(directory, "manual")])
+    for (const entry of calls()) {
+      const args = entry.arguments.arguments
+      if (args) assert.ok(batch.has(args.path), `out-of-batch request: ${args.path}`)
+    }
+    assert.ok(existsSync(join(directory, "adjacent-worktree")))
+    log({ event: "home-repo/scope-verified", adjacentWorkspaceCalls: 0, archivedBusinessResults: business.length })
+  }
   async function run() {
     const project = join(directory, 'project')
+    if (homeRepoWrapUp) return testHomeRepoWrapUp(project)
     if (wrapUp) return testWrapUp(project)
     if (web) {
       const server = ctx.get('webServer')

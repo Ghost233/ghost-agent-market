@@ -1,0 +1,42 @@
+{"stationCli":"/Applications/Ghost DSH Station.app/Contents/Resources/node_modules/@deepseek-ai/dsh/lib/bin.js","version":"0.3.0-rc.1","baseCommit":"14ba4a21902d7135ccbfd61c952716fa97b022b0","branch":"issue/19-home-repo-wrap-up","profile":"headless","reminderSha256":"a558ce42885e5b9e3a87e43323031e516177f4d629225118224073caf425d923","skillSha256":"1afd7aade487470027905daa406b6ac4d5e2edb5af79f6409d6cfab9c39bb487","entrypointHashes":{"package.json":"f91c4e244d6fe0372355d8e048b52155fd03ea1926242cd267070865ecd8bc36","catalog.json":"62bd372c2013468fd47162b7cac39fcec44ffdf51fc68bd890be95e378fa656e","skills/home-repo-run/SKILL.md":"0b84f57d9be097cfe1c6808df142b2ad9e60b0b6d766487489661ee60da94ee5","skills/home-repo-wrap-up/SKILL.md":"facd725c3dd3c4f9be6f4273d44d6d22f535228c5adfa6192df90ee7c9076530","skills/home-repo-cleanup-worktrees/SKILL.md":"5934f9e48fffd766c16283065bfbe4be94e5da6676be40f8e3537eaad55b4c03","skills/gcm-wrap-up/SKILL.md":"1afd7aade487470027905daa406b6ac4d5e2edb5af79f6409d6cfab9c39bb487"}}
+{"event":"skill/tool-result","skill":"home-repo-run","provider":"ghost-home-repo","sourceVerified":true}
+{"event":"skill/tool-result","skill":"home-repo-wrap-up","provider":"ghost-home-repo","sourceVerified":true}
+{"event":"skill/tool-result","skill":"home-repo-cleanup-worktrees","provider":"ghost-home-repo","sourceVerified":true}
+{"event":"skill/tool-result","skill":"gcm-wrap-up","provider":"ghost-home-repo","sourceVerified":true}
+{"event":"git-gates/result","wrapExitCode":1,"checkExitCode":1,"blockedGates":["2","4","5"],"adjacentWorktreeExcluded":true}
+{"scenario":"pre-merge-readonly-keep","calls":2}
+{"scenario":"legacy-no-workspace-capability","calls":1}
+{"event":"resources/result","directory":"retained","retained":[{"id":"protected","reason":"long-term retention"}]}
+{"scenario":"long-term-retention","calls":1}
+{"event":"business-tests/archived","directory":"project","exitCode":0}
+{"event":"resources/result","planId":"project-plan","approved":["fixture-1","fixture-2"],"records":[{"source":"preauthorized","id":"fixture-1","status":"deleted","observation":"absent"},{"source":"preauthorized","id":"fixture-2","status":"failed","observation":"present","reason":"fixture busy"}],"retained":[{"id":"protected","reason":"shared"}],"workspacePresent":true}
+{"scenario":"partial-release","calls":8}
+{"event":"business-tests/archived","directory":"manual","exitCode":7}
+{"event":"resources/result","planId":"manual-plan","approved":["fixture-1"],"records":[{"source":"mcp","id":"fixture-1","status":"deleted","observation":"absent"}],"retained":[{"id":"protected","reason":"shared"}],"workspacePresent":true}
+{"scenario":"manual-approved-subset","calls":8}
+{"event":"resources/result","directory":"project","status":"unchecked","reason":"MCP disconnected"}
+{"scenario":"disconnected-test-evidence-preserved","calls":1}
+{"event":"home-repo/scope-verified","adjacentWorkspaceCalls":0,"archivedBusinessResults":2}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_plan"}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_plan","arguments":{"path":"<fixture-root>/project","mode":"workspace"}}}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_plan"}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_plan","arguments":{"path":"<fixture-root>/retained","mode":"workspace"}}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_plan","arguments":{"path":"<fixture-root>/project","mode":"workspace"}}}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_plan"}}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_execute"}}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_records"}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_plan","arguments":{"path":"<fixture-root>/project","mode":"workspace","prepareApproval":true,"preauthorized":true}}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_execute","arguments":{"path":"<fixture-root>/project","planId":"project-plan","approved":["fixture-1","fixture-2"],"preauthorized":true}}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_records","arguments":{"path":"<fixture-root>/project","planId":"project-plan"}}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_records","arguments":{"path":"<fixture-root>/project","planId":"project-plan","offset":1}}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_plan","arguments":{"path":"<fixture-root>/manual","mode":"workspace"}}}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_plan"}}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_execute"}}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_records"}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_plan","arguments":{"path":"<fixture-root>/manual","mode":"workspace","prepareApproval":true}}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_execute","arguments":{"path":"<fixture-root>/manual","planId":"manual-plan","approved":["fixture-1"]}}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_records","arguments":{"path":"<fixture-root>/manual","planId":"manual-plan"}}}
+{"name":"gcm_call","arguments":{"tool":"project_cleanup_records","arguments":{"path":"<fixture-root>/manual","planId":"manual-plan","offset":1}}}
+{"name":"gcm_help","arguments":{"tool":"project_cleanup_plan"}}
+{"web":false,"disabled":true,"wrapUp":true,"exitCode":0,"signal":null}
+{"hostExited":true,"mcpProcessesExited":2,"openedPort":false}

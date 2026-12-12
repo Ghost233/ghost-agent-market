@@ -101,6 +101,8 @@ work_assign({ repo, issue, slug, instructions: [
 
 ## 第 3 步：每波执行
 
+涉及 GCM 的任务，在派单纪律中明确本次管理目录。执行者使用 `skill({ name: "gcm-wrap-up" })` 先检查并复用环境，再按项目流程补建缺失资源。独立工作树的绝对路径以派单回执为准，另行核实 GCM 归属。
+
 开发工单通过 `instructions` 带上对应的简化指引。普通工单若未给出基准，由执行者在改动前记录工作树的 `HEAD`。
 
 沿用 Timeline 时，派单 `instructions` 写入 `Timeline: tree=<id>; tasks=<ids>`、本次范围和完成标准。派单前核对节点状态、前置条件、并行安全与并发限制；工单之间及无独立工单的联测、审查等工作均在同一棵树里追踪。每波核验后，把已验证的结果、证据及阻塞原因更新回对应节点，重新判断后续任务能否启动。
@@ -128,6 +130,8 @@ work_verify({ mode: "check", root: "<home>", worktrees: [<本波全部 worktree>
 | 需求不对 | 改 issue 正文，重新 `work_assign` |
 
 ## 第 5 步：收尾
+
+- 调用 `skill({ name: "home-repo-wrap-up" })`，带入同一批清单、GCM 管理目录的归属证据和各任务的测试证据。下方五道闸门复用本次调用生成的同一份报告。下方命令由收尾 Skill 执行一次，批次入口直接读取报告。
 
 - **先跑收尾检查**，别凭记忆说「做完了」：
 
