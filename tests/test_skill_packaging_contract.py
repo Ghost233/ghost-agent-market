@@ -13,11 +13,21 @@ CODEX_MATT = ROOT / "codex-market/plugins/mattpocock-skills-zh"
 CLAUDE_MATT = ROOT / "claude-code-market/plugins/mattpocock-skills-zh"
 GHOST_SKILLS = {
     "git-commit", "git-merge-conflict", "configure-gh-account", "spec-delivery", "refine-issue",
-    "zh-tech-writing", "container-dev-workflow", "orbstack", "main-thread-progress",
+    "zh-tech-writing", "container-dev-workflow", "orbstack", "main-thread-progress", "gcm-wrap-up",
 }
 
 
 class SkillPackagingContractTests(unittest.TestCase):
+    def test_gcm_wrap_up_matches_across_hosts(self) -> None:
+        relative = Path("skills/gcm-wrap-up/SKILL.md")
+        dsh = ROOT / "dsh-market/ghost-home-repo"
+        skill = (CODEX_GHOST / relative).read_bytes()
+        self.assertEqual(skill, (CLAUDE_GHOST / relative).read_bytes())
+        self.assertEqual(skill, (dsh / relative).read_bytes())
+        catalog = json.loads((dsh / "catalog.json").read_text(encoding="utf-8"))
+        entry, = (entry for entry in catalog["skills"] if entry["name"] == "gcm-wrap-up")
+        self.assertEqual(entry["invocation"], {"modelInvocable": True, "userInvocable": True})
+
     def test_main_thread_progress_matches_across_plugins(self) -> None:
         relative = Path("skills/main-thread-progress")
         codex = CODEX_GHOST / relative

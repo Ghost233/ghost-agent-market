@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
-import { appendFileSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
-export const inject = ['agents', 'goals', 'commands', 'agentDefaultModel']
+export const inject = ['agents', 'goals', 'commands', 'agentDefaultModel', 'tools']
 const ref = ({ id, revision }) => ({ id, revision })
 
 export function apply(ctx, config) {
-  const { directory, disabled, web } = config
+  const { directory, disabled, web, wrapUp } = config
   const trace = join(directory, 'mcp.jsonl')
   const evidence = join(directory, 'events.jsonl')
   const log = event => appendFileSync(evidence, JSON.stringify(event) + '\n')
@@ -47,8 +47,140 @@ export function apply(ctx, config) {
     await body(before)
     log({ scenario: name, calls: calls().length - before })
   }
+  async function tool(agent, name, args) {
+    const { results } = await ctx.tools.execute({ agent, signal: AbortSignal.timeout(20_000), calls: [
+      { id: randomUUID(), type: "tool_call", name, arguments: JSON.stringify(args) },
+    ] })
+    const result = results[0].result
+    assert.equal(result.isError, false, JSON.stringify(result))
+    return result.value
+  }
+  async function testLifecycle(agent, project) {
+    const gcm = async (name, args) => (await tool(agent, `mcp__ghost-container-manager__${name}`, args)).structuredContent
+    const help = toolName => gcm("gcm_help", { tool: toolName })
+    const call = (toolName, args) => gcm("gcm_call", { tool: toolName, arguments: args })
+    const schema = async name => (await help(name)).tool.inputSchema.properties
+    const planTool = "project_cleanup_plan"
+    const executeTool = "project_cleanup_execute"
+    const recordsTool = "project_cleanup_records"
+    const legacy = join(directory, "legacy")
+    writeFileSync(legacy, "")
+    await scenario("legacy-no-execute", async before => {
+      assert.equal((await schema(planTool)).mode, undefined)
+      assert.equal(calls().length, before + 1)
+    })
+    unlinkSync(legacy)
+    const path = project
+    await scenario("preview-keep-zero-gcm-writes", async before => {
+      assert.ok((await schema(planTool)).mode.enum.includes("workspace"))
+      const preview = await call(planTool, { path, mode: "workspace" })
+      assert.equal(preview.path, path)
+      assert.equal(preview.executable, false)
+      assert.equal(preview.planId, undefined)
+      assert.deepEqual(calls().slice(before).map(item => item.arguments.arguments), [undefined, { path, mode: "workspace" }])
+    })
+    for (const preauthorized of [true, false]) {
+      await scenario(preauthorized ? "preauthorized-release" : "fixture-user-confirmed-subset", async () => {
+        for (const name of [planTool, executeTool]) assert.ok((await schema(name)).preauthorized)
+        assert.ok((await schema(recordsTool)).planId)
+        const path = preauthorized ? project : join(directory, "manual")
+        const mode = { path, mode: "workspace" }
+        const flags = preauthorized ? { preauthorized: true } : {}
+        const plan = await call(planTool, { ...mode, prepareApproval: true, ...flags })
+        assert.equal(plan.path, path)
+        assert.equal(plan.workspaceReleasePreauthorized, preauthorized)
+        assert.equal(plan.executable, true)
+        assert.equal(plan.requiresApproval, !preauthorized)
+        assert.deepEqual(plan.candidates.map(item => item.id), ["fixture-1", "fixture-2"])
+        assert.equal(plan.retained[0].reason, "shared")
+        const planID = { path: plan.path, planId: plan.planId }
+        const result = await call(executeTool, { ...planID, approved: ["fixture-1"], ...flags })
+        assert.deepEqual(result.pending, ["fixture-1"])
+        const first = await call(recordsTool, planID)
+        assert.equal(first.records[0].status, "submitted")
+        assert.equal(first.hasMore, true)
+        const last = await call(recordsTool, { ...planID, offset: first.nextOffset })
+        assert.equal(last.records[0].source, preauthorized ? "preauthorized" : "mcp")
+        assert.equal(last.records[0].status, "deleted")
+        assert.equal(last.records[0].observation, "absent")
+        assert.equal(last.hasMore, false)
+      })
+    }
+    await scenario("pause-restore-native-readback", async before => {
+      const path = join(directory, "manual")
+      const { workspaceAction } = await schema(planTool)
+      for (const [action, state] of [["pause", "stopped"], ["resume", "running"]]) {
+        assert.ok(workspaceAction.enum.includes(action))
+        const plan = await call(planTool, { path, mode: "workspace", workspaceAction: action, prepareApproval: true })
+        assert.equal(plan.workspaceAction, action)
+        assert.equal(plan.executable, true)
+        assert.equal(plan.requiresApproval, true)
+        const result = await call(executeTool, { path: plan.path, planId: plan.planId, approved: [plan.candidates[0].id] })
+        assert.equal(result.workspaceAction, action)
+        assert.deepEqual(result.deleted, [])
+        assert.equal(result.changed[0].state, state)
+        const id = result.changed[0].identity
+        assert.ok((await schema("container_inspect")).id)
+        const { container } = await call("container_inspect", { id })
+        assert.equal(container.configuration.docker.Id, id)
+        assert.equal(container.status, state)
+      }
+      assert.ok(calls().slice(before).every(item => item.arguments.tool !== recordsTool))
+    })
+  }
+  async function testWrapUp(project) {
+    const agent = await create(project)
+    const paper = await tool(agent, "skill", { name: "gcm-wrap-up" })
+    assert.equal(paper.provider, "ghost-home-repo")
+    assert.equal(paper.resourceBase.path, join(directory, "ghost-home-repo", "skills", "gcm-wrap-up") + "/")
+    const source = readFileSync(join(paper.resourceBase.path, "SKILL.md"), "utf8")
+    assert.equal(paper.content, source.split("---\n", 3)[2])
+    log({ event: "skill/tool-result", skill: paper.name, provider: paper.provider, sourceVerified: true })
+    assert.equal(calls().length, 0, "loading the skill must not check or mutate GCM")
+    await testLifecycle(agent, project)
+    if (disabled) {
+      await assert.rejects(tool(agent, "gcm_wrap_up_receipt", { path: project }), /UNKNOWN_TOOL/)
+      return
+    }
+    const path = project
+    const receipt = args => tool(agent, "gcm_wrap_up_receipt", { path, ...args })
+    assert.equal((await receipt({ path: directory })).status, "unknown-workspace")
+    assert.equal((await receipt({ fingerprint: "0".repeat(64) })).status, "review-changed")
+    const marker = join(directory, "partial")
+    const receipts = join(directory, "home", "storages", "gcm-finish-review")
+    writeFileSync(marker, "")
+    const partial = await receipt({})
+    assert.equal(partial.status, "partial")
+    assert.equal(partial.fingerprint, undefined)
+    unlinkSync(marker)
+    const shown = await receipt({})
+    assert.equal(shown.status, "checked")
+    assert.match(shown.fingerprint, /^[a-f0-9]{64}$/)
+    assert.equal(existsSync(receipts), false)
+    writeFileSync(marker, "")
+    assert.equal((await receipt({ fingerprint: shown.fingerprint })).status, "partial")
+    assert.equal(existsSync(receipts), false)
+    unlinkSync(marker)
+    assert.equal((await receipt({ fingerprint: shown.fingerprint })).status, "review-changed")
+    const current = await receipt({})
+    const existing = await create(project)
+    ctx.goals.complete(existing, ref(goal(existing)))
+    assert.equal((await report(existing)).status, "checked")
+    assert.equal((await receipt({ fingerprint: current.fingerprint })).status, "acknowledged")
+    assert.equal(existsSync(receipts), true)
+    assert.equal((await report(existing)).status, "acknowledged")
+    const next = await create(project)
+    ctx.goals.complete(next, ref(goal(next)))
+    assert.equal((await report(next)).status, "acknowledged")
+    writeFileSync(join(directory, "changed"), "")
+    const changed = await create(project)
+    ctx.goals.complete(changed, ref(goal(changed)))
+    assert.equal((await report(changed)).status, "checked")
+    log({ event: "explicit-review", noGoal: true, previewWrites: 0, partialWrites: 0, sameState: "acknowledged", changedState: "checked" })
+  }
   async function run() {
     const project = join(directory, 'project')
+    if (wrapUp) return testWrapUp(project)
     if (web) {
       const server = ctx.get('webServer')
       const origin = server.getOrigin()

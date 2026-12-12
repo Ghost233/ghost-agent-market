@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -23,9 +23,13 @@ for (const file of ['package.json', ...manifest.files.filter(file => file !== 'l
   digest.update(`${file}\0`).update(readFileSync(join(candidateRoot, file))).update('\0')
 }
 console.log(json({ stationCli, version: JSON.parse(readFileSync(stationPackage, 'utf8')).version,
-  baseCommit: revision.stdout.trim(), branch: branch.stdout.trim(), candidateSha256: digest.digest('hex') }))
+  baseCommit: revision.stdout.trim(), branch: branch.stdout.trim(), profile: process.argv.includes('--web') ? 'web' : 'headless',
+  reminderSha256: digest.digest('hex'), ...(process.argv.includes('--wrap-up') ? {
+    skillSha256: createHash('sha256').update(readFileSync(join(base, 'dsh-market/ghost-home-repo/skills/gcm-wrap-up/SKILL.md'))).digest('hex'),
+  } : {}) }))
 
-const runs = process.argv.includes('--web') ? [{ web: true }] : [{ disabled: false }, { disabled: true }]
+const wrapUp = process.argv.includes('--wrap-up')
+const runs = wrapUp ? [{}, { disabled: true }] : process.argv.includes('--web') ? [{ web: true }] : [{ disabled: false }, { disabled: true }]
 for (const { web = false, disabled = false } of runs) {
   const directory = mkdtempSync(join(base, '.gcm-host-test-'))
   try {
@@ -33,8 +37,16 @@ for (const { web = false, disabled = false } of runs) {
     const trace = join(directory, 'mcp.jsonl')
     const evidence = join(directory, 'events.jsonl')
     const patch = join(directory, 'acceptance.yml')
-    for (const folder of [home, join(directory, 'project'), join(directory, 'retained')]) mkdirSync(folder)
+    for (const folder of [home, join(directory, 'project'), join(directory, 'retained'), join(directory, 'manual')]) mkdirSync(folder)
     for (const file of [trace, evidence]) writeFileSync(file, '')
+    const skillBundle = join(directory, "ghost-home-repo")
+    if (wrapUp) {
+      cpSync(join(base, "dsh-market/ghost-home-repo"), skillBundle, { recursive: true,
+        filter: source => !["node_modules", "dist"].includes(source.split("/").at(-1)) })
+      const scope = join(skillBundle, "node_modules/@deepseek-ai")
+      mkdirSync(scope, { recursive: true })
+      symlinkSync(join(resources, "node_modules/@deepseek-ai/schemastery"), join(scope, "schemastery"))
+    }
     writeFileSync(patch, json([
       ...(web ? [{ id: 'web-runtime', config: { printUrl: false, openBrowser: false } }]
         : [{ id: 'headless-runner', disabled: true }]),
@@ -42,32 +54,38 @@ for (const { web = false, disabled = false } of runs) {
       { insert: [
         { id: 'gcm-fixture', name: '@deepseek-ai/dsh-mcp-client', config: {
           serverName: 'ghost-container-manager', transport: 'stdio', command: stationNode,
-          args: [join(fixture, 'mcp.mjs'), trace, join(directory, 'offline'), join(directory, 'partial')], toolCallTimeoutMs: 2000,
+          args: [join(fixture, 'mcp.mjs'), trace, join(directory, 'offline'), join(directory, 'partial'), wrapUp ? 'wrap-up' : 'readonly'], toolCallTimeoutMs: 2000,
         } },
-        { id: 'gcm-readonly-reminder', name: candidate, disabled, config: { receiptsDirectory: join(home, 'review') } },
-        { id: 'gcm-fixture-driver', name: join(fixture, 'driver.mjs'), config: { directory, disabled, web } },
+        ...(wrapUp ? [{ id: 'ghost-home-repo', name: join(skillBundle, 'index.mjs') }] : []),
+        { id: 'gcm-readonly-reminder', name: candidate, disabled, config: { receiptsDirectory: join(home, 'storages', 'gcm-finish-review') } },
+        { id: 'gcm-fixture-driver', name: join(fixture, 'driver.mjs'), config: { directory, disabled, web, wrapUp } },
       ] },
     ]))
     const child = spawnSync(stationNode, [stationCli, '--profile', web ? 'web' : 'headless', '--patch', patch,
       ...(web ? ['--host', '127.0.0.1', '--port', '0', '--no-open'] : ['fixture'])], {
-      cwd: directory, env: { PATH: '/usr/bin:/bin', TMPDIR: directory, DSH_HOME: home },
+      cwd: directory, env: { PATH: '/usr/bin:/bin', HOME: home, TMPDIR: directory, DSH_HOME: home },
       encoding: 'utf8', timeout: 45_000, killSignal: 'SIGKILL',
     })
     process.stdout.write(child.stdout ?? "")
     process.stderr.write(child.stderr ?? "")
     process.stdout.write(readFileSync(evidence, 'utf8'))
     process.stdout.write(readFileSync(trace, 'utf8').replaceAll(directory, '<fixture-root>'))
-    console.log(json({ web, disabled, exitCode: child.status, signal: child.signal }))
-    if (child.error || child.status !== 0) throw child.error ?? new Error(`Host exited ${child.status}`)
+    console.log(json({ web, disabled, wrapUp, exitCode: child.status, signal: child.signal }))
+    let disconnected = 0
     if (existsSync(`${trace}.pid`)) {
       for (const pid of readFileSync(`${trace}.pid`, 'utf8').trim().split('\n').map(Number)) {
         try { process.kill(pid, 0) } catch (error) {
-          if (error.code === 'ESRCH') continue
+          if (error.code === 'ESRCH') {
+            disconnected++
+            continue
+          }
           throw error
         }
         throw new Error(`MCP fixture process ${pid} is still running`)
       }
     }
+    console.log(json({ hostExited: child.status !== null || child.signal !== null, mcpProcessesExited: disconnected, openedPort: web }))
+    if (child.error || child.status !== 0) throw child.error ?? new Error(`Host exited ${child.status}`)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

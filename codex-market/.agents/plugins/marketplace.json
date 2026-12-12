@@ -14,7 +14,8 @@
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"
       },
-      "category": "Productivity"
+      "category": "Productivity",
+      "description": "Git、工单和规格交付、容器开发、GCM 工作区收尾及中文文档技能。"
     },
     {
       "name": "mattpocock-skills-zh",

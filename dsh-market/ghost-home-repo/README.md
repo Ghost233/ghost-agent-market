@@ -24,6 +24,8 @@ Home Repo 是一个统一的 git 仓库，用于：
 - **pr-review-diagrams** 生成自包含的 PR 审查图 HTML，支持内置 Archify 和可选的 Cloudflare Pages 预览。
 - **check-pr-review-cf** 手动检查本机 Pages 部署凭据的配置状态。
 
+- **gcm-wrap-up**。通过 GCM MCP 检查和收尾本机管理目录，分别报告业务测试和资源结果。
+
 ## 子仓库 Skill 发现
 
 插件注册的动态 Provider 会在每次编目时扫描会话工作目录的**一层子目录**，

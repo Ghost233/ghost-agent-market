@@ -53,8 +53,8 @@ assert.ok(names.includes('home-repo-issue-audit'), 'issue 体检 skill 注册');
 assert.ok(names.includes('home-repo-spec-delivery'), '第二层交付模式 skill 注册');
 assert.ok(names.includes('home-repo-wrap-up'), '收尾检查 skill 注册');
 assert.ok(names.includes('home-repo-cleanup-worktrees'), '任务清理 skill 注册');
-assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 11, 'catalog 提供 11 个内置 skill');
-for (const [name, modelInvocable] of [['pr-review-diagrams', true], ['check-pr-review-cf', false], ['development-timeline', false], ['review-development-timeline', true]]) {
+assert.equal(list.filter((c) => c.provider === 'ghost-home-repo' && c.source === 'bundled').length, 12, 'catalog 提供 12 个内置 skill');
+for (const [name, modelInvocable] of [['gcm-wrap-up', true], ['pr-review-diagrams', true], ['check-pr-review-cf', false], ['development-timeline', false], ['review-development-timeline', true]]) {
   const candidate = list.find(c => c.name === name);
   assert.ok(candidate, `发现 ${name}`);
   const skill = await provider.get(candidate, { cwd: root });

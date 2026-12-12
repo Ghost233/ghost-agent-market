@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCM 工作区收尾"
+  short_description: "检查 GCM 工作区并核实资源收尾"
+  default_prompt: "使用 $gcm-wrap-up 检查本机管理目录，并分别报告测试和收尾结果。"

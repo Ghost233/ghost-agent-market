@@ -45,6 +45,57 @@ export function apply(ctx, config = {}) {
   const lifetime = new AbortController()
   const receipts = createReceiptStore(config.receiptsDirectory)
   const active = new Set()
+  const snapshots = new WeakMap()
+
+  async function readWorkspace(path, signal, previous) {
+    return checkWorkspace(path, async (name, args) => {
+      signal.throwIfAborted()
+      const { results } = await ctx.tools.execute({ signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+        calls: [{ type: 'tool_call', id: randomUUID(), name: `mcp__${server}__${name}`, arguments: JSON.stringify(args) }] })
+      return readMcpValue(results[0]?.result)
+    }, signal, previous)
+  }
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'gcm_wrap_up_receipt',
+    description: '显式检查当前会话管理目录，或在处置完成后登记本地回执。复查资源状态，不改动 GCM 资源。',
+    parameters: { type: 'object', required: ['path'], additionalProperties: false, properties: {
+      path: { type: 'string', description: '当前会话管理目录的规范绝对路径' },
+      fingerprint: { type: 'string', pattern: '^[0-9a-f]{64}$', description: '仅在已确认暂时保留或已可靠处置后，传入同一会话刚显示的完整状态指纹。省略时只预览。' },
+    } },
+    output: {
+      schema: { type: 'object' },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+    },
+    async execute({ path, fingerprint }, { agent, signal }) {
+      if (!agent || await resolveWorkspace(ctx, agent.session) !== path) {
+        if (agent) snapshots.delete(agent.session)
+        return { status: 'unknown-workspace' }
+      }
+      const session = agent.session
+      const previous = snapshots.get(session)
+      if (fingerprint !== undefined && (previous?.path !== path || previous.fingerprint !== fingerprint)) {
+        return { status: 'review-changed' }
+      }
+      const review = {}
+      // Supersede or consume the displayed snapshot before starting another read.
+      snapshots.set(session, review)
+      const checking = AbortSignal.any([signal, lifetime.signal])
+      const report = await readWorkspace(path, checking)
+      checking.throwIfAborted()
+      if (await resolveWorkspace(ctx, session) !== path || snapshots.get(session) !== review) {
+        return { status: 'review-changed' }
+      }
+      if (report.status !== 'checked' || !report.fingerprint) return report
+      if (fingerprint === undefined) {
+        snapshots.set(session, report)
+        return report
+      }
+      if (report.fingerprint !== fingerprint) return { ...report, status: 'review-changed' }
+      await receipts.put(path, fingerprint)
+      return { ...report, status: 'acknowledged' }
+    },
+  }))
 
   async function start(agent, entry, previous) {
     const signal = AbortSignal.any([lifetime.signal, entry.controller.signal])
@@ -54,13 +105,7 @@ export function apply(ctx, config = {}) {
       return { status: 'unknown-workspace' }
     }
     entry.path = path
-    const run = async (name, args) => {
-      signal.throwIfAborted()
-      const { results } = await ctx.tools.execute({ signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
-        calls: [{ type: 'tool_call', id: randomUUID(), name: `mcp__${server}__${name}`, arguments: JSON.stringify(args) }] })
-      return readMcpValue(results[0]?.result)
-    }
-    const report = await checkWorkspace(path, run, signal, previous)
+    const report = await readWorkspace(path, signal, previous)
     if (signal.aborted || await resolveWorkspace(ctx, agent.session) !== path) return
     if (report.fingerprint && await receipts.has(report.path, report.fingerprint)) {
       return { ...report, status: 'acknowledged' }
@@ -98,7 +143,10 @@ export function apply(ctx, config = {}) {
     reports.set(agent.session, entry)
     schedule(agent, entry)
   })
-  ctx.on('agent/disposed', ({ agent }) => reports.get(agent.session)?.controller.abort())
+  ctx.on('agent/disposed', ({ agent }) => {
+    snapshots.delete(agent.session)
+    reports.get(agent.session)?.controller.abort()
+  })
 
   async function review(agent, action, fingerprint) {
     const entry = reports.get(agent.session)
@@ -112,6 +160,9 @@ export function apply(ctx, config = {}) {
     } else if (action === 'acknowledge' && report?.status === 'checked' && report.fingerprint === fingerprint && fingerprint) {
       await receipts.put(report.path, fingerprint)
       report = entry.report = { ...report, status: 'acknowledged' }
+    }
+    if (report?.status === 'checked' && await receipts.has(report.path, report.fingerprint)) {
+      return { ...report, status: 'acknowledged' }
     }
     return report ?? null
   }

@@ -1,0 +1,451 @@
+{
+  "station": {
+    "applicationVersion": "1.1.2",
+    "nodeVersion": "v24.22.3",
+    "stationCli": "/Applications/Ghost DSH Station.app/Contents/Resources/node_modules/@deepseek-ai/dsh/lib/bin.js",
+    "version": "0.3.0-alpha.1",
+    "baseCommit": "1d523178dfbcf21bfb1b4536f5b6665c6f93b0d2",
+    "branch": "issue/18-gcm-wrap-up",
+    "profile": "headless",
+    "reminderSha256": "a558ce42885e5b9e3a87e43323031e516177f4d629225118224073caf425d923",
+    "skillSha256": "1afd7aade487470027905daa406b6ac4d5e2edb5af79f6409d6cfab9c39bb487"
+  },
+  "scope": {
+    "profiles": [
+      "headless",
+      "web"
+    ],
+    "isolatedDshHome": true,
+    "isolatedProcessHome": true,
+    "gcm": "本机 stdio MCP 夹具，资源动作仅改变夹具状态",
+    "invocation": "实际 DSH skill 工具加载候选正文。驱动通过实际 DSH MCP 客户端重现调用顺序与结果。未运行模型推理、Codex 或 Claude Code 宿主。",
+    "candidate": "分支工作树的未提交候选。baseCommit 是开始 HEAD，候选摘要由运行器计算。"
+  },
+  "commands": [
+    {
+      "command": "\"/Applications/Ghost DSH Station.app/Contents/Resources/node\" tests/gcm-readonly-host/run.mjs --wrap-up",
+      "exitCode": 0,
+      "events": [
+        {
+          "event": "skill/tool-result",
+          "skill": "gcm-wrap-up",
+          "provider": "ghost-home-repo",
+          "sourceVerified": true
+        },
+        {
+          "scenario": "legacy-no-execute",
+          "calls": 1
+        },
+        {
+          "scenario": "preview-keep-zero-gcm-writes",
+          "calls": 2
+        },
+        {
+          "scenario": "preauthorized-release",
+          "calls": 7
+        },
+        {
+          "scenario": "fixture-user-confirmed-subset",
+          "calls": 7
+        },
+        {
+          "scenario": "pause-restore-native-readback",
+          "calls": 9
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "event": "explicit-review",
+          "noGoal": true,
+          "previewWrites": 0,
+          "partialWrites": 0,
+          "sameState": "acknowledged",
+          "changedState": "checked"
+        },
+        {
+          "web": false,
+          "disabled": false,
+          "wrapUp": true,
+          "exitCode": 0,
+          "signal": null
+        },
+        {
+          "hostExited": true,
+          "mcpProcessesExited": 2,
+          "openedPort": false
+        },
+        {
+          "event": "skill/tool-result",
+          "skill": "gcm-wrap-up",
+          "provider": "ghost-home-repo",
+          "sourceVerified": true
+        },
+        {
+          "scenario": "legacy-no-execute",
+          "calls": 1
+        },
+        {
+          "scenario": "preview-keep-zero-gcm-writes",
+          "calls": 2
+        },
+        {
+          "scenario": "preauthorized-release",
+          "calls": 7
+        },
+        {
+          "scenario": "fixture-user-confirmed-subset",
+          "calls": 7
+        },
+        {
+          "scenario": "pause-restore-native-readback",
+          "calls": 9
+        },
+        {
+          "web": false,
+          "disabled": true,
+          "wrapUp": true,
+          "exitCode": 0,
+          "signal": null
+        },
+        {
+          "hostExited": true,
+          "mcpProcessesExited": 2,
+          "openedPort": false
+        }
+      ]
+    },
+    {
+      "command": "\"/Applications/Ghost DSH Station.app/Contents/Resources/node\" tests/gcm-readonly-host/run.mjs",
+      "exitCode": 0,
+      "events": [
+        {
+          "scenario": "no-goal",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "pause",
+          "phase": "paused"
+        },
+        {
+          "scenario": "paused",
+          "calls": 0
+        },
+        {
+          "operation": "resume",
+          "phase": "active"
+        },
+        {
+          "operation": "block",
+          "phase": "blocked"
+        },
+        {
+          "scenario": "blocked",
+          "calls": 0
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "complete",
+          "calls": 4
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "same-state",
+          "calls": 4
+        },
+        {
+          "scenario": "fork",
+          "calls": 0
+        },
+        {
+          "operation": "clear",
+          "phase": null
+        },
+        {
+          "scenario": "cleared",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "unknown-workspace",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "home-repo-root",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "retained",
+          "calls": 3
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "partial-plan-retry",
+          "calls": 6
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "disconnected",
+          "calls": 1
+        },
+        {
+          "web": false,
+          "disabled": false,
+          "wrapUp": false,
+          "exitCode": 0,
+          "signal": null
+        },
+        {
+          "hostExited": true,
+          "mcpProcessesExited": 2,
+          "openedPort": false
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "disabled",
+          "calls": 0
+        },
+        {
+          "web": false,
+          "disabled": true,
+          "wrapUp": false,
+          "exitCode": 0,
+          "signal": null
+        },
+        {
+          "hostExited": true,
+          "mcpProcessesExited": 2,
+          "openedPort": false
+        }
+      ]
+    },
+    {
+      "command": "\"/Applications/Ghost DSH Station.app/Contents/Resources/node\" tests/gcm-readonly-host/run.mjs --web",
+      "exitCode": 0,
+      "events": [
+        {
+          "scenario": "authenticated-web-route",
+          "port": "63127"
+        },
+        {
+          "scenario": "no-goal",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "pause",
+          "phase": "paused"
+        },
+        {
+          "scenario": "paused",
+          "calls": 0
+        },
+        {
+          "operation": "resume",
+          "phase": "active"
+        },
+        {
+          "operation": "block",
+          "phase": "blocked"
+        },
+        {
+          "scenario": "blocked",
+          "calls": 0
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "complete",
+          "calls": 4
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "same-state",
+          "calls": 4
+        },
+        {
+          "scenario": "fork",
+          "calls": 0
+        },
+        {
+          "operation": "clear",
+          "phase": null
+        },
+        {
+          "scenario": "cleared",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "unknown-workspace",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "home-repo-root",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "retained",
+          "calls": 3
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "partial-plan-retry",
+          "calls": 6
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "disconnected",
+          "calls": 1
+        },
+        {
+          "web": true,
+          "disabled": false,
+          "wrapUp": false,
+          "exitCode": 0,
+          "signal": null
+        },
+        {
+          "hostExited": true,
+          "mcpProcessesExited": 2,
+          "openedPort": true
+        }
+      ]
+    }
+  ],
+  "closed": {
+    "webPort": 63127,
+    "listenerFound": false,
+    "fixtureProcessesFound": false,
+    "fixtureDirectoriesFound": false,
+    "checkExitCode": 0
+  }
+}

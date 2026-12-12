@@ -10,8 +10,8 @@
     {
       "name": "ghost-agent-skills",
       "source": "./plugins/ghost-agent-skills",
-      "description": "Git commits, merge-conflict resolution, per-project GitHub accounts, main-thread progress reports, issue refinement, spec delivery, container-based development, OrbStack and Docker-compatible container operations, and Chinese technical writing.",
-      "version": "0.7.2",
+      "description": "Git commits, merge-conflict resolution, per-project GitHub accounts, main-thread progress reports, issue refinement, spec delivery, container-based development, OrbStack and Docker-compatible container operations, GCM workspace wrap-up, and Chinese technical writing.",
+      "version": "0.7.3",
       "author": {
         "name": "Ghost233",
         "email": "only.yesc@gmail.com"
@@ -33,7 +33,8 @@
         "refine-issue",
         "zh-tech-writing",
         "container-dev-workflow",
-        "orbstack"
+        "orbstack",
+        "gcm-wrap-up"
       ]
     },
     {

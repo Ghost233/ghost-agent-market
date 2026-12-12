@@ -98,6 +98,15 @@
         "userInvocable": true
       },
       "group": "home-repo"
+    },
+    {
+      "name": "gcm-wrap-up",
+      "description": "本机 GCM 管理目录的开工检查、任务结束收尾或 worktree 移除前检查。逐目录通过 MCP 核对复用、授权、候选与执行结果，并分别报告业务测试和资源收尾。",
+      "invocation": {
+        "modelInvocable": true,
+        "userInvocable": true
+      },
+      "group": "home-repo"
     }
   ]
 }

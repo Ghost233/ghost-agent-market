@@ -1,10 +1,66 @@
 import { appendFileSync, existsSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-const [trace, offline, partial] = process.argv.slice(2)
+const [trace, offline, partial, mode] = process.argv.slice(2)
 appendFileSync(`${trace}.pid`, `${process.pid}\n`)
-const safe = new Set(['project_cleanup_policy', 'project_cleanup_plan'])
+const safe = new Set(["project_cleanup_policy", "project_cleanup_plan"])
+const lifecycle = mode === "wrap-up"
+const plans = new Map()
+const records = new Map()
+let stopped = false
+const legacy = path => basename(path) === "legacy"
+if (lifecycle) {
+  for (const tool of ["project_cleanup_execute", "project_cleanup_records", "container_inspect"]) safe.add(tool)
+}
+function capabilities(tool) {
+  if (tool === "project_cleanup_policy") return { path: { type: "string" } }
+  if (tool === "project_cleanup_plan") {
+    if (existsSync(join(dirname(trace), "legacy"))) return { path: { type: "string" } }
+    return { mode: { enum: ["workspace"] }, ...(lifecycle ? { prepareApproval: { type: "boolean" }, preauthorized: { type: "boolean" }, workspaceAction: { enum: ["pause", "resume"] } } : {}) }
+  }
+  if (tool === "container_inspect") return { id: { type: "string" } }
+  if (tool === "project_cleanup_execute") return { preauthorized: { type: "boolean" } }
+  return { planId: { type: "string" }, offset: { type: "integer" } }
+}
+function lifecycleCall(tool, args) {
+  if (tool === "container_inspect" && args.id === "fixture-full-id") {
+    return { container: { status: stopped ? "stopped" : "running", configuration: { docker: { Id: args.id } } } }
+  }
+  const { path, planId } = args
+  if (tool === "project_cleanup_plan" && args.mode === "workspace" && args.prepareApproval === true && !legacy(path)) {
+    const id = basename(path) + "-plan"
+    const candidate = { id: "fixture-1", kind: "container", identity: "fixture-full-id", action: "remove" }
+    const plan = { path, mode: "workspace", directoryStatus: "available", planId: id, executable: true,
+      workspaceReleasePreauthorized: args.preauthorized === true, preauthorized: args.preauthorized === true,
+      requiresApproval: args.preauthorized !== true, candidates: [candidate, { ...candidate, id: "fixture-2", identity: "fixture-second-id" }],
+      retained: [{ id: "protected", reason: "shared" }], confirmationRequired: [], unavailable: [], unassociated: [] }
+    if (args.workspaceAction) plan.workspaceAction = args.workspaceAction
+    plans.set(id, plan)
+    return plan
+  }
+  if (tool === "project_cleanup_execute") {
+    const plan = plans.get(planId)
+    if (plan?.path !== path || Boolean(args.preauthorized) !== plan.preauthorized || args.confirmedVolume !== undefined ||
+      JSON.stringify(args.approved) !== JSON.stringify(["fixture-1"])) throw new Error("Invalid fixture approval")
+    plans.delete(planId)
+    if (plan.workspaceAction) {
+      if (Object.keys(args).length !== 3) throw new Error("The action must be bound to the plan")
+      stopped = plan.workspaceAction === "pause"
+      return { path, planId, workspaceAction: plan.workspaceAction, changed: [{ identity: "fixture-full-id",
+        state: stopped ? "stopped" : "running" }], skipped: [], failed: [], deleted: [] }
+    }
+    records.set(planId, { path, source: plan.preauthorized ? "preauthorized" : "mcp" })
+    return { path, planId, deleted: [], pending: args.approved }
+  }
+  if (tool === "project_cleanup_records") {
+    const record = records.get(planId)
+    if (record?.path !== path) throw new Error("Unknown fixture plan")
+    const first = args.offset === undefined
+    return { path, planId, records: [{ source: record.source, id: "fixture-1", status: first ? "submitted" : "deleted",
+      observation: first ? "present" : "absent" }], hasMore: first, ...(first ? { nextOffset: 1 } : {}) }
+  }
+}
 const tools = ['gcm_help', 'gcm_call'].map(name => ({ name, inputSchema: { type: 'object' } }))
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line)
@@ -22,14 +78,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     let value
     if (!safe.has(tool)) throw new Error(`Unexpected tool ${tool}`)
     if (params.name === 'gcm_help' && Object.keys(params.arguments).length === 1) {
-      value = { tool: { inputSchema: { properties: tool === 'project_cleanup_policy'
-        ? { path: { type: 'string' } } : { mode: { enum: ['workspace'] } } } } }
-    } else if (params.name === 'gcm_call' && Object.keys(params.arguments).length === 2 && args?.path) {
+      value = { tool: { inputSchema: { properties: capabilities(tool) } } }
+    } else if (params.name === 'gcm_call' && Object.keys(params.arguments).length === 2 && (args?.path || tool === 'container_inspect')) {
+      if (lifecycle) value = lifecycleCall(tool, args)
       if (tool === 'project_cleanup_policy' && Object.keys(args).length === 1) {
-        value = { path: args.path, longTermRetention: basename(args.path) === 'retained', workspaceReleasePreauthorized: false }
+        value = { path: args.path, longTermRetention: basename(args.path) === 'retained', workspaceReleasePreauthorized: lifecycle && basename(args.path) === 'project' }
       } else if (tool === 'project_cleanup_plan' && args.mode === 'workspace' && Object.keys(args).length === 2) {
         value = { path: args.path, mode: 'workspace', directoryStatus: 'available', executable: false, requiresApproval: false,
-          candidates: [{ kind: 'container', identity: 'fixture-full-id', reference: 'fixture', state: 'stopped', reason: 'fixture ownership', references: [], action: 'remove', dataEffect: 'none' }],
+          candidates: [{ kind: 'container', identity: 'fixture-full-id', reference: 'fixture', state: 'stopped', reason: existsSync(join(dirname(trace), 'changed')) ? 'fixture changed ownership evidence' : 'fixture ownership', references: [], action: 'remove', dataEffect: 'none' }],
           retained: [], confirmationRequired: [], unavailable: existsSync(partial) ? [{ kind: 'engine', reason: 'fixture unavailable' }] : [], unassociated: [] }
       }
     }

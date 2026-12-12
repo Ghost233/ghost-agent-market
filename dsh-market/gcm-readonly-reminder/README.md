@@ -12,7 +12,7 @@ GCM 的预览按工作区返回，因此计划无法读取或包含不可用项�
 
 `dsh-gcm-readonly-reminder/workspace-review` 的 `checkWorkspace` 返回 GCM 的规范绝对路径 `path`，以及在证据完整时计算出的 `fingerprint`。摘要包含路径、保留与预授权、目录状态和 W4 各组资源证据。按稳定身份组织资源，数组顺序和相同条目的重复不影响摘要。目录身份不明、不可用项或资源身份与保护依据缺失时，不产生摘要，不能作为静默抑制的依据。
 
-本次保留只记录本地处置。`dsh-gcm-readonly-reminder/receipts` 的 `createReceiptStore(directory)` 提供 `has(path, fingerprint)` 和 `put(path, fingerprint)`，默认共同位置为 DSH Home 下的 `storages/gcm-finish-review`。每个目录保存一个 `{ version: 1, path, fingerprint }` 回执，记录仅代表该状态已处理。#18 可在收到实际处置回执后使用同一输入生成摘要并登记，联验时核对相同状态压制、状态变化重新提醒和未知证据不压制。
+本次保留只记录本地处置。`dsh-gcm-readonly-reminder/receipts` 的 `createReceiptStore(directory)` 提供 `has(path, fingerprint)` 和 `put(path, fingerprint)`，默认共同位置为 DSH Home 下的 `storages/gcm-finish-review`。每个目录保存一个 `{ version: 1, path, fingerprint }` 回执，记录仅代表该状态已处理。`gcm-wrap-up` 可显式用 `gcm_wrap_up_receipt` 读取当前会话目录。第一步只传规范 `path`，第二步在可靠处置后传同一 `path` 与返回的 `fingerprint`。工具重查后只写本地回执，未知或变化的状态继续提醒。该显式入口可在无 Goal 的会话使用。
 
 ## 验收入口
 

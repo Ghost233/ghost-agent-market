@@ -42,7 +42,8 @@ export async function checkWorkspace(path, run, signal, previous) {
     const retryPlan = plan.directoryStatus !== 'available' || plan.unavailable.length > 0
     const status = retryPlan || observations.gaps.length ? 'partial' : 'checked'
     const result = { status, path: policy.path, policy, plan, ...observations, ...(retryPlan ? { step } : {}) }
-    return { ...result, fingerprint: stateFingerprint(result) }
+    const fingerprint = stateFingerprint(result)
+    return fingerprint === undefined ? result : { ...result, fingerprint }
   } catch {
     signal?.throwIfAborted()
     return { status: 'unchecked', path: policy?.path ?? path, step, ...(policy ? { policy } : {}) }
@@ -74,7 +75,7 @@ function collectResources(plan) {
     for (const item of plan[group]) {
       const key = resourceKey(item)
       if (key === undefined || !protectionKnown(item)) {
-        gaps.set(key ?? canonical({ group, item }), { key, group, item })
+        gaps.set(key ?? canonical({ group, item }), { ...(key === undefined ? {} : { key }), group, item })
       }
       if (key === undefined) continue
       const observations = resources.get(key) ?? []

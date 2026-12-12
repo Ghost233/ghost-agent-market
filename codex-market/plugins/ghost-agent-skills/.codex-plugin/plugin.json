@@ -1,7 +1,7 @@
 {
   "name": "ghost-agent-skills",
-  "version": "0.7.6+codex.20261104015243",
-  "description": "管理 Git 提交、复杂合并冲突、项目 GitHub 账号配置、主线程进度检查、工单粒度检查、spec 开发交付、容器化开发、OrbStack / Docker 容器操作和中文技术文档写作。",
+  "version": "0.7.7+codex.20261212150337",
+  "description": "管理 Git 提交、复杂合并冲突、项目 GitHub 账号配置、主线程进度检查、工单粒度检查、spec 开发交付、容器化开发、OrbStack / Docker 容器操作、GCM 工作区收尾和中文技术文档写作。",
   "author": {
     "name": "Ghost233",
     "email": "only.yesc@gmail.com",
@@ -30,13 +30,14 @@
     "refine-issue",
     "zh-tech-writing",
     "container-dev-workflow",
-    "orbstack"
+    "orbstack",
+    "gcm-wrap-up"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Ghost Agent Skills",
-    "shortDescription": "Git 提交、合并冲突、账号配置、主线程进度、工单粒度检查、spec 交付、容器化开发、OrbStack / Docker 容器操作和中文技术文档写作。",
-    "longDescription": "九个独立技能：安全创建 Git 提交、解决复杂合并冲突、配置项目 GitHub 账号环境、检查主线程进度、识别本次任务并用子代理检查工单粒度、衔接 Matt 拆票、按 spec 并行实施与交付、遵循项目现有容器开发流程、使用 OrbStack 的 Docker 兼容接口和 Docker Compose，以及编写和修改中文技术文档。",
+    "shortDescription": "Git 提交、合并冲突、账号配置、主线程进度、工单粒度检查、spec 交付、容器化开发、OrbStack / Docker 容器操作、GCM 工作区收尾和中文技术文档写作。",
+    "longDescription": "十个独立技能：安全创建 Git 提交、解决复杂合并冲突、配置项目 GitHub 账号环境、检查主线程进度、识别本次任务并用子代理检查工单粒度、衔接 Matt 拆票、按 spec 并行实施与交付、遵循项目现有容器开发流程、使用 OrbStack 的 Docker 兼容接口和 Docker Compose，通过 GCM MCP 检查和收尾工作区，以及编写和修改中文技术文档。",
     "developerName": "Ghost233",
     "category": "Productivity",
     "capabilities": [

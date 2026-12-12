@@ -1,6 +1,6 @@
 {
   "name": "dsh-gcm-readonly-reminder",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Read-only GCM workspace review after explicit goal completion.",
   "type": "module",
   "engines": {
