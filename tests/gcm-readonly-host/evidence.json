@@ -1,0 +1,615 @@
+{
+  "date": "2026-12-12",
+  "timezone": "Asia/Shanghai",
+  "worktree": "/Volumes/外挂/Ghost233HomeRepo/worktrees/ghost-agent-market/20-gcm-readonly-reminder",
+  "hostRuns": [
+    {
+      "command": "\"/Applications/Ghost DSH Station.app/Contents/Resources/node\" \"/Volumes/外挂/Ghost233HomeRepo/worktrees/ghost-agent-market/20-gcm-readonly-reminder/tests/gcm-readonly-host/run.mjs\"",
+      "exitCode": 0,
+      "records": [
+        {
+          "stationCli": "/Applications/Ghost DSH Station.app/Contents/Resources/node_modules/@deepseek-ai/dsh/lib/bin.js",
+          "version": "0.3.0-alpha.1",
+          "baseCommit": "2bbf2995dd632e028dca2f15f3d46bb8e669abbb",
+          "branch": "issue/20-gcm-readonly-reminder",
+          "candidateSha256": "5cbf5d71d1df3bc943f1304913ba69af7563c69f96b7a9910aa529de6df8e4cb"
+        },
+        {
+          "scenario": "no-goal",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "pause",
+          "phase": "paused"
+        },
+        {
+          "scenario": "paused",
+          "calls": 0
+        },
+        {
+          "operation": "resume",
+          "phase": "active"
+        },
+        {
+          "operation": "block",
+          "phase": "blocked"
+        },
+        {
+          "scenario": "blocked",
+          "calls": 0
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "complete",
+          "calls": 4
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "same-state",
+          "calls": 4
+        },
+        {
+          "scenario": "fork",
+          "calls": 0
+        },
+        {
+          "operation": "clear",
+          "phase": null
+        },
+        {
+          "scenario": "cleared",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "unknown-workspace",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "home-repo-root",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "retained",
+          "calls": 3
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "partial-plan-retry",
+          "calls": 6
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "disconnected",
+          "calls": 1
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_plan"
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/project"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_plan",
+            "arguments": {
+              "path": "<fixture-root>/project",
+              "mode": "workspace"
+            }
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_plan"
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/project"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_plan",
+            "arguments": {
+              "path": "<fixture-root>/project",
+              "mode": "workspace"
+            }
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_plan"
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/retained"
+            }
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_plan"
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/project"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_plan",
+            "arguments": {
+              "path": "<fixture-root>/project",
+              "mode": "workspace"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/project"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_plan",
+            "arguments": {
+              "path": "<fixture-root>/project",
+              "mode": "workspace"
+            }
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "web": false,
+          "disabled": false,
+          "exitCode": 0,
+          "signal": null
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "disabled",
+          "calls": 0
+        },
+        {
+          "web": false,
+          "disabled": true,
+          "exitCode": 0,
+          "signal": null
+        }
+      ],
+      "verifiedReadCalls": 18,
+      "resourceWriteCalls": 0
+    },
+    {
+      "command": "\"/Applications/Ghost DSH Station.app/Contents/Resources/node\" \"/Volumes/外挂/Ghost233HomeRepo/worktrees/ghost-agent-market/20-gcm-readonly-reminder/tests/gcm-readonly-host/run.mjs\" --web",
+      "exitCode": 0,
+      "records": [
+        {
+          "stationCli": "/Applications/Ghost DSH Station.app/Contents/Resources/node_modules/@deepseek-ai/dsh/lib/bin.js",
+          "version": "0.3.0-alpha.1",
+          "baseCommit": "2bbf2995dd632e028dca2f15f3d46bb8e669abbb",
+          "branch": "issue/20-gcm-readonly-reminder",
+          "candidateSha256": "5cbf5d71d1df3bc943f1304913ba69af7563c69f96b7a9910aa529de6df8e4cb"
+        },
+        {
+          "scenario": "authenticated-web-route",
+          "port": "64952"
+        },
+        {
+          "scenario": "no-goal",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "pause",
+          "phase": "paused"
+        },
+        {
+          "scenario": "paused",
+          "calls": 0
+        },
+        {
+          "operation": "resume",
+          "phase": "active"
+        },
+        {
+          "operation": "block",
+          "phase": "blocked"
+        },
+        {
+          "scenario": "blocked",
+          "calls": 0
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "complete",
+          "calls": 4
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "same-state",
+          "calls": 4
+        },
+        {
+          "scenario": "fork",
+          "calls": 0
+        },
+        {
+          "operation": "clear",
+          "phase": null
+        },
+        {
+          "scenario": "cleared",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "unknown-workspace",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "home-repo-root",
+          "calls": 0
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "retained",
+          "calls": 3
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "partial-plan-retry",
+          "calls": 6
+        },
+        {
+          "operation": "create",
+          "phase": "active"
+        },
+        {
+          "operation": "complete",
+          "phase": "complete"
+        },
+        {
+          "scenario": "disconnected",
+          "calls": 1
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_plan"
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/project"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_plan",
+            "arguments": {
+              "path": "<fixture-root>/project",
+              "mode": "workspace"
+            }
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_plan"
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/project"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_plan",
+            "arguments": {
+              "path": "<fixture-root>/project",
+              "mode": "workspace"
+            }
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_plan"
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/retained"
+            }
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_plan"
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/project"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_plan",
+            "arguments": {
+              "path": "<fixture-root>/project",
+              "mode": "workspace"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_policy",
+            "arguments": {
+              "path": "<fixture-root>/project"
+            }
+          }
+        },
+        {
+          "name": "gcm_call",
+          "arguments": {
+            "tool": "project_cleanup_plan",
+            "arguments": {
+              "path": "<fixture-root>/project",
+              "mode": "workspace"
+            }
+          }
+        },
+        {
+          "name": "gcm_help",
+          "arguments": {
+            "tool": "project_cleanup_policy"
+          }
+        },
+        {
+          "web": true,
+          "disabled": false,
+          "exitCode": 0,
+          "signal": null
+        }
+      ],
+      "verifiedReadCalls": 18,
+      "resourceWriteCalls": 0
+    }
+  ],
+  "unit": {
+    "command": "\"/Applications/Ghost DSH Station.app/Contents/Resources/node\" --test \"/Volumes/外挂/Ghost233HomeRepo/worktrees/ghost-agent-market/20-gcm-readonly-reminder/tests/gcm-readonly-reminder.test.mjs\"",
+    "exitCode": 0,
+    "passed": 5
+  },
+  "package": {
+    "command": "npm pack --dry-run --ignore-scripts --json dsh-market/gcm-readonly-reminder",
+    "exitCode": 0,
+    "files": [
+      "README.md",
+      "check.mjs",
+      "client.js",
+      "cordis.patch.yml",
+      "icon.svg",
+      "index.mjs",
+      "locale/en.json",
+      "locale/zh.json",
+      "package.json",
+      "receipts.mjs"
+    ]
+  },
+  "checks": {
+    "clientSyntaxAndDiff": 0,
+    "shutdown": 0,
+    "mcpFixturePidsExited": true
+  }
+}

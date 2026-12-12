@@ -1,0 +1,6 @@
+- insert:
+    - id: gcm-readonly-reminder
+      name: dsh-gcm-readonly-reminder
+      config:
+        serverName: ghost-container-manager
+        receiptsDirectory: !!js dshHomePath('storages/gcm-finish-review')
