@@ -1,9 +1,8 @@
-import { execFile } from 'node:child_process';
+import { run as execFileAsync } from './skills/home-repo-coordinate/scripts/managed-process.mjs';
 import { existsSync, readFileSync, watch } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import Schema from '@deepseek-ai/schemastery';
 
 export const name = 'ghost-home-repo';
@@ -29,12 +28,9 @@ export const Config = Schema.object({
 });
 export const inject = ['skills', 'tools'];
 
-const execFileAsync = promisify(execFile);
 // 宿主进程的 PATH 可能为空（例如 PTC 沙箱），用绝对 shell 路径并兜底 PATH。
-// 这些脚本是 bash 脚本；不能跟着用户的 $SHELL 走（zsh 下数组下标从 1 开始，会报 parameter not set）。
-const SHELL = '/bin/bash';
 const SCRIPT_ENV = { ...process.env, PATH: process.env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin' };
-const VERIFY_SCRIPT = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/verify-boundaries.sh', import.meta.url));
+const VERIFY_SCRIPT = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/verify-boundaries.mjs', import.meta.url));
 
 // Home Repo 模式的标记文件。只有存在它的目录（或其子目录）才启用分层与拦截，
 // 普通会话不受影响。
@@ -120,9 +116,9 @@ function homeModeText(agent, config) {
     '',
     '派单：',
     '- 用 work_assign({repo, issue, slug})；顶层直接调 subagent / subagent_fork 会被拒绝。',
-    '- 并发槽位 8 且整棵树共享，一波派 3–4 个，给第三层留嵌套余量。',
-    '- 派单前 work_verify({mode:"snapshot"})；一波结束后 work_verify({mode:"check", worktrees:[...本波全部 worktree]})。',
-    '- 只给单个 worktree 做 check 时，同批其他 worktree 的正常改动会被误判 CROSS。',
+    '- 并发槽位 8 且整棵树共享，一波最多派 3 个，给第三层留嵌套余量。',
+    '- 派单前 work_verify({mode:"snapshot"})；保存返回的 baseline，一波结束后 work_verify({mode:"check", baseline, worktrees:[...本波全部 worktree]})。',
+    '- 核验只由根负责人执行。缺基线、取消、超时或 ERROR 时停止派单和清理，确认回收后再处理。',
     '',
     '分层模型（本插件事先绑定，子代理不能自选）：',
     tierSummary(config),
@@ -139,7 +135,7 @@ const PR_DELIVERY_PROMPT = [
 function workVerifyTool() {
   return {
     name: 'work_verify',
-    description: '核对跨仓库改动边界。跑 verify-boundaries.sh：默认对照最新基线，只报告新增改动，并把不在预期范围内的判为越界。派单前用 mode=snapshot 记基线，派单后跑 check 验收；一波并行多个子代理时用 worktrees 数组一次传全部预期 worktree，否则同批其他 worktree 的改动会被误判越界。',
+    description: '核对跨仓库改动边界。每波由根负责人做一次 snapshot，check 必须传回同批 baseline，报告 HEAD 或工作区状态、文件内容变化，并把不在预期范围内的判为越界。派单前用 mode=snapshot 记基线，派单后跑 check 验收；一波并行多个子代理时用 worktrees 数组一次传全部预期 worktree，否则同批其他 worktree 的改动会被误判越界。',
     parameters: {
       type: 'object',
       properties: {
@@ -150,7 +146,7 @@ function workVerifyTool() {
         slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
         worktree: { type: 'string', description: '期望被改动的单个 worktree 绝对路径；省略时由 repo/issue/slug 推导' },
         worktrees: { type: 'array', items: { type: 'string' }, description: '批量核验：一波并行多个子代理时，一次传入本波全部预期的 worktree 绝对路径' },
-        baseline: { type: 'string', description: '基线文件路径；省略时用最新一份' },
+        baseline: { type: 'string', description: 'check 必填，使用同批 snapshot 返回的 baseline' },
       },
       additionalProperties: false,
     },
@@ -160,6 +156,7 @@ function workVerifyTool() {
         properties: {
           ok: { type: 'boolean' },
           exitCode: { type: 'number' },
+          baseline: { type: 'string' },
           report: { type: 'string' },
         },
         required: ['ok', 'report'],
@@ -167,9 +164,13 @@ function workVerifyTool() {
       render(_args, value) { return [{ type: 'text', text: value.report }]; },
     },
     async execute(args, exec) {
-      const root = args.root ?? exec?.agent?.session?.header?.cwd ?? process.cwd();
+      const header = exec?.agent?.session?.header;
+      const cwd = header?.cwd;
+      const root = args.root ?? findHomeRoot(cwd) ?? cwd ?? process.cwd();
       const mode = args.mode ?? 'check';
+      if (mode === 'check' && !args.baseline) return { ok: false, exitCode: 2, report: 'ERROR: check 必须提供本波 snapshot 返回的 baseline' };
       const argv = [VERIFY_SCRIPT, mode, '--root', root];
+      if (header?.id) argv.push('--session', header.id);
       if (args.baseline) argv.push('--baseline', args.baseline);
       // 预期目录：worktrees 数组 > worktree（字符串，或模型手滑传成数组）> repo/issue/slug 推导。
       const expected = [];
@@ -184,11 +185,16 @@ function workVerifyTool() {
       }
       if (mode === 'check') for (const path of expected) argv.push('--expect', path);
       try {
-        const { stdout, stderr } = await execFileAsync(SHELL, argv, { cwd: root, env: SCRIPT_ENV, timeout: 180000, maxBuffer: 8 << 20 });
-        return { ok: true, exitCode: 0, report: `${stdout}${stderr}`.trim() };
+        const { stdout, stderr, code } = await execFileAsync(process.execPath, argv, {
+          cwd: root, env: SCRIPT_ENV, timeout: 185000, grace: 3000, signal: exec?.signal, accepted: [0, 1, 2],
+        });
+        const report = `${stdout}${stderr}`.trim();
+        const baseline = mode === 'snapshot' ? /^基线已记录: (.+)/.exec(stdout)?.[1] : undefined;
+        if (code === 0 && mode === 'snapshot' && !baseline) return { ok:false, exitCode:2, report:'ERROR: 未取得基线' };
+        return { ok: code === 0, exitCode: code, report, ...(baseline ? {baseline} : {}) };
       } catch (error) {
-        const code = typeof error?.code === 'number' ? error.code : -1;
-        const detail = `${error?.stdout ?? ''}${error?.stderr ?? ''}`.trim();
+        const code = exec?.signal?.aborted ? 130 : /timeout/.test(error.message) ? 124 : 2;
+        const detail = error?.stderr?.trim();
         const why = [error?.name, error?.message, error?.path].filter(Boolean).join(' | ');
         return { ok: false, exitCode: code, report: detail || `verify 失败 (exit ${code}) [root=${root}]${why ? `: ${why}` : ''}` };
       }
@@ -231,13 +237,14 @@ async function readFrontmatter(file) {
 }
 
 // 扫描 cwd 一层子目录中的 .dsh/skills 与 .agents/skills（ADR 0001 D5，黑名单制）
-async function scanRepoSkills(cwd, warn) {
+async function scanRepoSkills(cwd, warn, signal) {
   let top;
   try { top = await readdir(cwd, { withFileTypes: true }); } catch { return { candidates: [], watchDirs: [] }; }
   const candidates = [];
   const watchDirs = [];
   const seen = new Set();
   for (const entry of top) {
+    if (signal.aborted) break;
     if (!entry.isDirectory()) continue;
     const repo = entry.name;
     if (repo.startsWith('.') || repo.endsWith('.worktrees') || SKIP_TOP.has(repo)) continue;
@@ -248,8 +255,9 @@ async function scanRepoSkills(cwd, warn) {
       const skillsRoot = join(metaRoot, 'skills');
       let dirs;
       try { dirs = await readdir(skillsRoot, { withFileTypes: true }); } catch { continue; }
-      watchDirs.push(metaRoot); // 监听 meta 目录（递归），覆盖 skills/ 的新建与变更
+      watchDirs.push(skillsRoot);
       for (const d of dirs) {
+        if (signal.aborted) break;
         if (!d.isDirectory()) continue;
         const skillFile = join(skillsRoot, d.name, 'SKILL.md');
         const fm = await readFrontmatter(skillFile);
@@ -287,18 +295,18 @@ function ghEnvFor(ctx, sessionCwd) {
 }
 
 /** 解析某个目录 origin 指向的 <owner>/<repo>；解析不出来返回空串。 */
-async function repoSlugOf(dir) {
-  const remote = await execFileAsync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { env: SCRIPT_ENV })
+async function repoSlugOf(dir, signal) {
+  const remote = await execFileAsync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { env: SCRIPT_ENV, signal })
     .then((r) => r.stdout.trim())
     .catch(() => '');
   return remote.replace(ORIGIN_GIT, '').replace(ORIGIN_HTTPS, '').replace(/\.git$/, '');
 }
 
-async function ghIssue(issue, cwd, env) {
-  const slug = await repoSlugOf(cwd);
+async function ghIssue(issue, cwd, env, signal) {
+  const slug = await repoSlugOf(cwd, signal);
   if (!slug) throw new Error(`无法从 ${cwd} 的 origin 解析出 <owner>/<repo>`);
   const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', slug, '--json', 'title,body'], {
-    env, timeout: 60000, maxBuffer: 8 << 20,
+    env, signal, timeout: 60000, maxBuffer: 8 << 20,
   });
   const parsed = JSON.parse(raw.stdout);
   return { slug, title: parsed.title ?? '', body: parsed.body ?? '' };
@@ -306,12 +314,12 @@ async function ghIssue(issue, cwd, env) {
 
 // 抓不到 issue 时最常见的成因：这个号是 Home Repo 的总 issue，不是子仓库的 issue。
 // 直接把事实摆出来，别让调用方在「404」里猜。
-async function issueOwnershipHint(root, repo, issue, env) {
+async function issueOwnershipHint(root, repo, issue, env, signal) {
   try {
-    const homeSlug = await repoSlugOf(root);
+    const homeSlug = await repoSlugOf(root, signal);
     if (!homeSlug) return '';
     const raw = await execFileAsync('gh', ['issue', 'view', String(issue), '--repo', homeSlug, '--json', 'title,number'], {
-      env, timeout: 60000, maxBuffer: 8 << 20,
+      env, signal, timeout: 60000, maxBuffer: 8 << 20,
     });
     const found = JSON.parse(raw.stdout);
     return [
@@ -435,7 +443,7 @@ async function callerWorkdir(ctx, parent, signal) {
 function workAssignTool(ctx, config) {
   return {
     name: 'work_assign',
-    description: '派单给子代理，让它从指定 cwd 启动（cwd 注入），而不是从 home repo 启动。两种用法：issue 模式（抓仓库 issue 正文、建隔离 worktree）与 task 模式（内联任务文本，供第二层把子任务派给第三层）；task 模式可 shareWorktree 与派单者共用同一个 worktree。派单前请先用 work_verify mode=snapshot 记基线。',
+    description: '派单给子代理，让它从指定 cwd 启动（cwd 注入），而不是从 home repo 启动。两种用法：issue 模式（抓仓库 issue 正文、建隔离 worktree）与 task 模式（内联任务文本，供第二层把子任务派给第三层）；task 模式可 shareWorktree 与派单者共用同一个 worktree。由根负责人每波统一记录一次基线，执行层直接回报工作树与证据。',
     parameters: {
       type: 'object',
       properties: {
@@ -505,9 +513,9 @@ function workAssignTool(ctx, config) {
       try {
         const env = issueId ? ghEnvFor(ctx, headerCwd) : SCRIPT_ENV;
         if (!share && !existsSync(worktree)) {
-          const newScript = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/new-worktree.sh', import.meta.url));
-          await execFileAsync(SHELL, [newScript, repo, issueId || '-', slug, requestedBranch, '--root', root], {
-            env, timeout: 180000, maxBuffer: 8 << 20,
+          const newScript = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/new-worktree.mjs', import.meta.url));
+          await execFileAsync(process.execPath, [newScript, '--local-only', repo, issueId || '-', slug, requestedBranch, '--root', root], {
+            env, signal: exec?.signal, grace: 3000, timeout: 180000, maxBuffer: 8 << 20,
           });
         }
         let branch = requestedBranch;
@@ -523,9 +531,9 @@ function workAssignTool(ctx, config) {
         if (issueId) {
           let fetched;
           try {
-            fetched = await ghIssue(issueId, worktree, env);
+            fetched = await ghIssue(issueId, worktree, env, exec?.signal);
           } catch (error) {
-            const hint = await issueOwnershipHint(root, repo, issueId, env);
+            const hint = await issueOwnershipHint(root, repo, issueId, env, exec?.signal);
             return { ok: false, error: `${error?.message ?? error}${hint}` };
           }
           prompt = buildBrief({ repo, issue: issueId, title: fetched.title, body: fetched.body, worktree, branch, mainCheckout, instructions: args.instructions });
@@ -614,17 +622,18 @@ function workIssueTool(ctx) {
       if (!existsSync(join(repoDir, '.git'))) {
         return { ok: false, error: `${root} 下没有子仓库 ${repoName}（缺 ${repoName}/.git）` };
       }
-      const slug = await repoSlugOf(repoDir);
+      const signal = exec?.signal;
+      const slug = await repoSlugOf(repoDir, signal);
       if (!slug) return { ok: false, error: `无法从 ${repoDir} 的 origin 解析出 <owner>/<repo>` };
 
       let linked = '';
       const env = ghEnvFor(ctx, cwd);
       if (args.homeIssue !== undefined && args.homeIssue !== null && String(args.homeIssue).trim() !== '') {
-        const homeSlug = await repoSlugOf(root);
+        const homeSlug = await repoSlugOf(root, signal);
         if (!homeSlug) return { ok: false, error: '给了 homeIssue，但 Home Repo 的 origin 解析不出 <owner>/<repo>' };
         try {
           const raw = await execFileAsync('gh', ['issue', 'view', String(args.homeIssue), '--repo', homeSlug, '--json', 'number'], {
-            env, timeout: 60000, maxBuffer: 8 << 20,
+            env, signal, timeout: 60000, maxBuffer: 8 << 20,
           });
           const found = JSON.parse(raw.stdout);
           linked = `关联 Home Repo 总 issue #${found.number ?? args.homeIssue}`;
@@ -642,7 +651,7 @@ function workIssueTool(ctx) {
         if (typeof label === 'string' && label.trim()) argv.push('--label', label.trim());
       }
       try {
-        const { stdout } = await execFileAsync('gh', argv, { env, timeout: 120000, maxBuffer: 8 << 20 });
+        const { stdout } = await execFileAsync('gh', argv, { env, signal, timeout: 120000, maxBuffer: 8 << 20 });
         const url = stdout.trim().split('\n').filter(Boolean).pop() ?? '';
         const matched = /\/issues\/(\d+)\s*$/.exec(url);
         return { ok: true, repo: slug, number: matched ? Number(matched[1]) : undefined, url };
@@ -707,31 +716,40 @@ export function apply(ctx, config) {
     const watchers = new Map(); // cwd -> FSWatcher[]
     const timers = new Map();   // cwd -> debounce timer
 
-    const rearm = (cwd) => {
+    const drop = (cwd) => {
+      clearTimeout(timers.get(cwd));
       for (const w of watchers.get(cwd) ?? []) { try { w.close(); } catch { /* noop */ } }
       watchers.delete(cwd);
-      control.invalidate(); // registry 重新 list，届时会再次 armWatchers
+      timers.delete(cwd);
+    };
+    const rearm = (cwd) => {
+      drop(cwd);
+      if (!control.signal.aborted) control.invalidate();
     };
     const scheduleInvalidate = (cwd) => {
+      if (control.signal.aborted || !watchers.has(cwd)) return;
       clearTimeout(timers.get(cwd));
       const timer = setTimeout(() => rearm(cwd), 300);
       timer.unref?.(); // 防抖计时器同样不拖累进程退出
       timers.set(cwd, timer);
     };
     const armWatchers = (cwd, dirs) => {
-      if (watchers.has(cwd)) return;
+      if (control.signal.aborted || watchers.has(cwd)) return;
+      if (watchers.size >= 32) {
+        drop(watchers.keys().next().value);
+      }
       const ws = [];
       // cwd 根目录非递归监听：捕捉新增/删除一层子目录（新仓库入库）
       try {
         const rootWatcher = watch(cwd, () => scheduleInvalidate(cwd));
-        rootWatcher.on('error', () => { /* noop */ });
+        rootWatcher.on('error', () => drop(cwd));
         rootWatcher.unref?.(); // 不拖累宿主进程退出
         ws.push(rootWatcher);
       } catch { /* noop */ }
-      for (const dir of dirs) {
+      for (const dir of dirs.slice(0, 32)) {
         try {
           const w = watch(dir, { recursive: true }, () => scheduleInvalidate(cwd));
-          w.on('error', () => { /* 目录被删等错误忽略，靠 invalidate 重建 */ });
+          w.on('error', () => drop(cwd));
           w.unref?.(); // 不拖累宿主进程退出
           ws.push(w);
         } catch { /* noop */ }
@@ -739,18 +757,16 @@ export function apply(ctx, config) {
       watchers.set(cwd, ws);
     };
     control.signal.addEventListener('abort', () => {
-      for (const ws of watchers.values()) for (const w of ws) { try { w.close(); } catch { /* noop */ } }
-      for (const t of timers.values()) clearTimeout(t);
-      watchers.clear();
-      timers.clear();
+      for (const cwd of watchers.keys()) drop(cwd);
     });
 
     return {
       name: 'ghost-home-repo',
       async list(options) {
         const cwd = options?.cwd;
-        if (!cwd) return bundledCandidates;
-        const { candidates, watchDirs } = await scanRepoSkills(cwd, warn);
+        if (!cwd || control.signal.aborted) return bundledCandidates;
+        const { candidates, watchDirs } = await scanRepoSkills(cwd, warn, control.signal);
+        if (control.signal.aborted) return bundledCandidates;
         armWatchers(cwd, watchDirs);
         return [...bundledCandidates, ...candidates];
       },

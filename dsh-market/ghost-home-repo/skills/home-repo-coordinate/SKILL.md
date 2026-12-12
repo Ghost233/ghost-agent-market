@@ -46,7 +46,7 @@ runtime context：
 work_verify({ mode: "snapshot", root: "<home repo 绝对路径>" })
 ```
 
-记录此刻所有工作区的 git status。**不记基线，事后的核验就没有意义**——这些仓库平时就是脏的。
+根负责人在每波派单前只运行一次，确认 `ok` 并保存返回的 `baseline`。同一根目录同时只运行一次扫描。每份基线有效 24 小时，过期时保留原始证据并人工复核该波，不能用事后快照证明先前的改动。
 
 ### 2. 派单
 
@@ -80,21 +80,21 @@ work_assign({ repo: "ghost-agent-market", issue: 4, slug: "home-repo-isolation" 
 
 子代理结束时你会收到一条完成通知（`delivery: 'parent'`）。中途要催或要问，用 `send_message({ agent: "<名字>" })`。
 
-### 4. 核验（收到通知后立刻做）
+### 4. 核验（同波任务全部回报后）
 
 ```
-work_verify({ mode: "check", root: "<home>", worktree: "<该 issue 的 worktree>" })
+work_verify({ mode: "check", baseline, root: "<home>", worktree: "<该 issue 的 worktree>" })
 ```
 
 **一波并行多个子代理时**，一次把本波全部预期 worktree 传进去：
 
 ```
-work_verify({ mode: "check", root: "<home>", worktrees: ["<wt1>", "<wt2>", "<wt3>"] })
+work_verify({ mode: "check", baseline, root: "<home>", worktrees: ["<wt1>", "<wt2>", "<wt3>"] })
 ```
 
 只传一个时，同批其他 worktree 的正常改动会被判成 `CROSS`——那是工具的视野问题，不是越界。
 
-只报告**相对基线新增**的改动，并把不在预期范围内的标成 `CROSS`，退出码非零。
+对照本波基线核验 HEAD、Git 状态和变动文件内容。退出码 0 表示覆盖范围内通过，1 表示 CROSS，其他错误、超时、取消、缺少基线或残留进程表示未核验。遇到未核验先停止相关派单、合并与清理，查明具体目录和原因，确认旧任务已回收后再用原基线复核。
 
 - 出现 `CROSS` → 子代理写到了别的仓库。**先停下**，看 diff 决定保留还是回退，不要直接收尾。
 - 全是 `EXPECT` → 边界干净。
@@ -146,11 +146,10 @@ printf '{"kind":"home-repo","version":1}\n' > .dsh-home-repo
 
 ```bash
 # 建 worktree + 打印可粘贴 prompt
-bash scripts/new-worktree.sh <repo> <issue> <slug>
-
-# 核验
 bash scripts/verify-boundaries.sh snapshot --root <home>
-bash scripts/verify-boundaries.sh check --root <home> --expect <worktree>
+bash scripts/new-worktree.sh <repo> <issue> <slug> --root <home>
+# 任务结束后用第一次输出的路径
+bash scripts/verify-boundaries.sh check --root <home> --baseline <baseline> --expect <worktree>
 ```
 
 ## 边界纪律

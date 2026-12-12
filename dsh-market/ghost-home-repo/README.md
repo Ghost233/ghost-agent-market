@@ -36,7 +36,7 @@ Home Repo 是一个统一的 git 仓库，用于：
   例：`GhostCodexSentinel/.agents/skills/deploy-release` → `ghostcodexsentinel-deploy-release`
 - 菜单描述带 `[仓库名]` 标签，同名 skill 一眼区分归属
 - 模型可自动路由调用（各仓库同名的发布类 skill 通过前缀区分）
-- 编辑 SKILL.md 零延迟生效；新增/删除 skill 通过文件监听自动刷新 catalog，无需重启
+- 每个提供器最多保留 32 个工作目录的监听，每个目录递归监听前 32 个技能目录。超出监听范围时，在下次重新编目时读取最新内容。
 
 设计决策记录见 [docs/adr/0001-subrepo-skill-discovery.md](docs/adr/0001-subrepo-skill-discovery.md)，
 术语见 [docs/GLOSSARY.md](docs/GLOSSARY.md)。
@@ -46,7 +46,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 在 DSH profile 的 `package.json` 中加入依赖（指向 GitHub release 资产）：
 
 ```json
-"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.4.3/dsh-ghost-home-repo-0.4.3.tgz"
+"dsh-ghost-home-repo": "https://github.com/Ghost233/ghost-agent-market/releases/download/dsh-ghost-home-repo-v0.4.4/dsh-ghost-home-repo-0.4.4.tgz"
 ```
 
 并把 `"dsh-ghost-home-repo"` 加入 `dsh.profile.bundles`，然后 `pnpm install` 并重启 DSH。
@@ -105,7 +105,11 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 |---|---|
 | `work_issue` | 把拆出来的任务落成**子仓库** issue，可选校验并追加「关联 Home Repo 总 issue #N」 |
 | `work_assign` | 建 worktree、抓 issue 原文、以 `cwd` 注入方式派单；可选 `instructions` 附执行纪律；issue 号不属于该子仓库时给出归属提示 |
-| `work_verify` | 记基线 / 核验边界；`worktrees` 数组可一次核验一波并行的全部 worktree |
+| `work_verify` | 根负责人每波一次 snapshot，check 显式传本波 baseline（有效期 24 小时），`worktrees` 数组可一次核验一波并行的全部 worktree |
+
+### 资源限制与故障恢复
+
+一个 Home 根同时只运行一次边界扫描，每次最多并行 3 个 Git 查询。扫描限时 180 秒，单次 Git 查询限时 30 秒。新建工作树不再隐式记录基线。检查错误或取消时保留工作树，停止合并和清理。遇到遗留的 `worktrees/_ctx/verify.lock`，先核对所属 PID 和后代，确认任务已结束后再移除对应锁。旧 TSV 快照仅供人工复查。
 
 ### Lead Agent 协调模式
 

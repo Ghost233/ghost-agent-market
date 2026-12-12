@@ -41,6 +41,7 @@ node <本 skill 目录>/scripts/audit-issues.mjs --root <home> --issues "GhostNe
 |---|---|---|
 | `OK` | 四条都过 | 直接派单 |
 | `MISPLACED` | 这个号在 Home Repo 里，子仓库没有 | 用 `work_issue` 在子仓库重建（标题正文照抄，`homeIssue` 填原号），然后关掉旧号 |
+| `QUERY-FAILED` | 查询失败或超时 | 先核对诊断、网络和权限，保留原工单，不搬单或补建 |
 | `MISSING` | 子仓库和 Home Repo 都没有 | 问用户要正文，不要自己编 |
 | `NO-TOTAL` | 缺总 issue 引用 | `gh issue edit <n> -R <repo> --body` 补一行 |
 | `NO-ACCEPT` | 缺验收标准 | 让用户补，或从对话里整理后确认再加 |

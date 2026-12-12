@@ -1,7 +1,7 @@
 // dsh-ghost-home-repo 子仓库 skill 发现 Provider 冒烟测试。
 // 由 .github/workflows/release-dsh-home-repo.yml 在 validate 阶段执行。
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { gunzipSync } from 'node:zlib';
 
 const root = mkdtempSync(join(tmpdir(), 'homerepo-test-'));
+process.once('exit', () => rmSync(root, {recursive:true,force:true}));
 
 // 仓库 A：.agents/skills/deploy-release
 mkdirSync(join(root, 'GhostNexus', '.agents', 'skills', 'deploy-release'), { recursive: true });
@@ -72,7 +73,7 @@ const cleanupSkill = await provider.get(list.find(c => c.name === 'home-repo-cle
 assert.deepEqual(cleanupSkill.invocation, { modelInvocable: true, userInvocable: true });
 const gateChecker = join(cleanupSkill.resourceBase.path, 'scripts/check-gates.mjs');
 const gateReport = join(root, 'cleanup-gates.json');
-const cleanReport = { root, tasks: [{ repo: 'GhostNexus', issue: 1 }], gates: { 1: [{ sev: 'OK' }], 2: [{ sev: 'OK' }], 3: [], 4: [{ sev: 'OK' }], 5: [{ sev: 'OK' }] } };
+const cleanReport = { checkedAt: Date.now(), root, tasks: [{ repo: 'GhostNexus', issue: 1 }], gates: { 1: [{ sev: 'OK' }], 2: [{ sev: 'OK' }], 3: [], 4: [{ sev: 'OK' }], 5: [{ sev: 'OK' }] } };
 function checkCleanupGates(report) {
   writeFileSync(gateReport, JSON.stringify(report));
   return spawnSync(process.execPath, [gateChecker, gateReport], { encoding: 'utf8' });
@@ -83,7 +84,7 @@ for (const sev of ['WARN', 'FAIL']) {
   report.gates[3].push({ sev });
   assert.equal(checkCleanupGates(report).status, 1, `${sev} 必须阻止自动清理`);
 }
-for (const report of [{ ...cleanReport, tasks: [] }, { ...cleanReport, gates: { 1: [] } }, { ...cleanReport, gates: { ...cleanReport.gates, 4: [{ sev: 'UNKNOWN' }] } }]) {
+for (const report of [{ ...cleanReport, checkedAt: 1 }, { ...cleanReport, tasks: [] }, { ...cleanReport, gates: { 1: [] } }, { ...cleanReport, gates: { ...cleanReport.gates, 4: [{ sev: 'UNKNOWN' }] } }]) {
   assert.equal(checkCleanupGates(report).status, 2, '缺少任务、闸门或状态未知时不可清理');
 }
 const wrapSkill = await provider.get(list.find(c => c.name === 'home-repo-wrap-up'), { cwd: root });
@@ -132,6 +133,7 @@ for (const call of wrapCalls) {
   assert.equal(call.profile, wrapProfile, "收尾查询沿用 Bash 注入的账号");
 }
 const reviewTemplates = join(reviewSkill.resourceBase.path, 'templates');
+assert.deepEqual(readFileSync(join(reviewTemplates, 'managed-process.mjs')),readFileSync(new URL('../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/managed-process.mjs', import.meta.url)), '独立审查图技能的进程执行器应与协调插件同源');
 const reviewIndex = readFileSync(join(reviewTemplates, 'index.html'), 'utf8');
 const embeds = [...reviewIndex.matchAll(/data-archify="([^"]+)"/g)].map(m => m[1]);
 assert.deepEqual(embeds, ['registration-diff.html'], '示例只嵌入一张变化图');
@@ -285,6 +287,7 @@ assert.equal(announced.text({ agent: outsideAgent }), '', '框架外仍为空串
 
 const verify = workVerifyTool();
 let report = await verify.execute({ mode: 'snapshot', root }, shellExec);
+const baseline = report.baseline;
 assert.equal(report.ok, true, '基线记录成功: ' + report.report);
 
 // 两个 worktree 各自产生改动，模拟一波并行派单
@@ -292,12 +295,12 @@ writeFileSync(join(wtA, 'a.txt'), 'A\n');
 writeFileSync(join(wtB, 'b.txt'), 'B\n');
 
 // 只传一个 worktree：同批另一个会被误判越界 —— 这是多 worktree 参数存在的理由
-report = await verify.execute({ mode: 'check', root, worktree: wtA }, shellExec);
+report = await verify.execute({ mode: 'check', root, baseline, worktree: wtA }, shellExec);
 assert.equal(report.ok, false, '单 worktree 核验会把同批其他 worktree 误判为越界');
 assert.ok(report.report.includes('CROSS'), '误判表现为 CROSS');
 
 // 传数组：两个都算预期，边界干净
-report = await verify.execute({ mode: 'check', root, worktrees: [wtA, wtB] }, shellExec);
+report = await verify.execute({ mode: 'check', root, baseline, worktrees: [wtA, wtB] }, shellExec);
 assert.equal(report.ok, true, '多 worktree 核验不再误判: ' + report.report);
 assert.ok(!report.report.includes('CROSS'), '没有越界项');
 assert.equal((report.report.match(/\[EXPECT\]/g) ?? []).length, 2, '两个 worktree 都是 EXPECT');
@@ -459,7 +462,7 @@ gitOther('worktree', 'add', '-q', join(root, 'other-wt'), '-b', 'issue/99-other'
 writeFileSync(join(root, 'other-wt', 'junk.txt'), 'junk\n');
 const scopedWrap = runWrap(scopedHome, ['--issues', 'RepoInScope#11']);
 assert.equal(scopedWrap.code, 0, '本批任务全绿时退出码为 0: ' + scopedWrap.stdout);
-assert.ok(scopedWrap.stdout.includes('可以归档'), '本批任务全绿时结论是可归档');
+assert.ok(scopedWrap.stdout.includes('暂不可归档'), '缺少远端工单状态时不能宣称全绿');
 assert.ok(!scopedWrap.stdout.includes('RepoOutOfScope'), '清单外的仓库不进结论（不做全库体检）');
 assert.ok(scopedWrap.stdout.includes('本批 1 个任务'), '报告标明只查本批');
 
@@ -497,7 +500,7 @@ gitMerged('update-ref', 'refs/remotes/origin/main', 'HEAD');
 const mergedWrap = runWrap(mergedHome, ['--issues', 'RepoMerged#8']);
 assert.ok(!mergedWrap.stdout.includes('分支未并入 origin/main'), '已合并分支不再报未合并: ' + mergedWrap.stdout);
 assert.ok(mergedWrap.stdout.includes('已并入 origin/main'), '已合并分支判 OK: ' + mergedWrap.stdout);
-assert.ok(mergedWrap.stdout.includes('会话归档  [OK]'), '已推送并合并时可以归档: ' + mergedWrap.stdout);
+assert.ok(mergedWrap.stdout.includes('会话归档  [WARN]'), '已合并但工单状态未知时暂不可归档: ' + mergedWrap.stdout);
 
 // 不给清单 -> 直接报错，不允许退化成全库扫描
 const noPlan = runWrap(mergedHome);
@@ -571,7 +574,7 @@ for (const { args, profile } of accountCalls) {
   assert.equal(profile, args[1] === 'create' ? 'SessionAccount' : profileForIssue[args[2]]);
 }
 assert.equal(accountCalls.filter(({ args }) => args[2] === '8').length, 1, '认证失败后不回退宿主账户');
-assert.equal(accountCalls.filter(({ args }) => args[2] === '9').length, 3, '建 worktree 时的查询与派单读取使用同一账号');
+assert.equal(accountCalls.filter(({ args }) => args[2] === '9').length, 1, '派单仅查询一次工单');
 assert.equal(accountCalls.filter(({ args }) => args[2] === '404' && args.includes('example/home')).length, 1, '归属提示查询使用同一账号');
 
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');

@@ -54,9 +54,9 @@ else
 
 1. 在本仓库讨论总设计，创建总 issue
 2. 拆任务到各仓库，创建仓库 issue（引用总 issue）
-3. 用 work_assign 派单，或 scripts/new-worktree.sh 建隔离 worktree
-4. 启动子代理，prompt 里包含完整上下文
-5. 子代理完成后，更新总 issue
+3. 根负责人每波用 work_verify snapshot 获取并保存 baseline。
+4. 用 work_assign 派单，执行层回报改动和作业回收结果。
+5. 全部回报后用原 baseline 和本波全部 worktrees 执行一次 check；核验失败时暂停合并与清理。
 
 ## 子代理 Prompt 模板
 
@@ -99,9 +99,9 @@ fi
 echo ""
 
 # 5. 安装 worktree 脚本（从 home-repo-coordinate skill 复制）
-SKILL_SCRIPTS="$(cd "$(dirname "$0")" && pwd)/../home-repo-coordinate/scripts"
+SKILL_SCRIPTS="$(cd "$(dirname "$0")" && pwd)/../../home-repo-coordinate/scripts"
 if [ -d "$SKILL_SCRIPTS" ]; then
-  cp "$SKILL_SCRIPTS/new-worktree.sh" "$SKILL_SCRIPTS/verify-boundaries.sh" scripts/
+  cp "$SKILL_SCRIPTS/new-worktree.sh" "$SKILL_SCRIPTS/verify-boundaries.sh" "$SKILL_SCRIPTS/verify-boundaries.mjs" "$SKILL_SCRIPTS/new-worktree.mjs" "$SKILL_SCRIPTS/managed-process.mjs" scripts/
   chmod +x scripts/new-worktree.sh scripts/verify-boundaries.sh
   echo "✓ worktree 脚本已安装（new-worktree.sh / verify-boundaries.sh）"
 else

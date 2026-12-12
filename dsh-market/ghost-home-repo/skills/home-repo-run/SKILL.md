@@ -65,7 +65,7 @@ node <skill目录>/../home-repo-issue-audit/scripts/audit-issues.mjs --root <hom
 用户说「跑到底 / 不用每波问我」时：使用当前宿主的 Timeline 跟踪本批任务；已有审阅过的树就更新原树。宿主没有 Timeline 时用其可用的待办工具。一波结束→核验→自动派下一波，直到清单清空。用户要求暂停或计划仍待审阅时按第 0 步处理；以下阻塞也需要停下来找人：
 
 - 体检有 ERROR（MISPLACED / MISSING）
-- `work_verify` 出 `CROSS`
+- `work_verify` 出 `CROSS`、ERROR，或扫描取消、超时、未确认回收
 - 子代理报告需要跨仓库决策
 - 同一任务两轮返工仍未通过
 
@@ -107,15 +107,16 @@ work_assign({ repo, issue, slug, instructions: [
 无独立工单的必要工作由负责人执行或按既有交付流程组织；根据各自前置条件安排并验收，不随关联工单完成自动标为完成。
 
 ```
-work_verify({ mode: "snapshot", root: "<home>" })
+const { ok, baseline } = await work_verify({ mode: "snapshot", root: "<home>" })
+// 只有 ok 且取得本波 baseline 才派单，由根负责人保管该路径。
 work_assign({ repo, issue, slug, instructions })   // 每个任务一次；name 用 impl-<repo>-<issue>；
                                                     // instructions 采用上一节对应的执行纪律
 ```
 
-派完就等完成通知（`delivery: parent`），**不要轮询**。收到后立刻核验：
+派完就等完成通知（`delivery: parent`），**不要轮询**。同波全部回报后，根负责人统一核验一次：
 
 ```
-work_verify({ mode: "check", root: "<home>", worktrees: [<本波全部 worktree>] })
+work_verify({ mode: "check", baseline, root: "<home>", worktrees: [<本波全部 worktree>] })
 ```
 
 ## 第 4 步：裁决
@@ -123,6 +124,7 @@ work_verify({ mode: "check", root: "<home>", worktrees: [<本波全部 worktree>
 | 结果 | 动作 |
 |---|---|
 | 全 EXPECT，用户没要求你合并 | 汇报改动 + 验证结果，等用户决定是否合并 |
+| 未核验或异常退出 | 暂停关联任务、合并和清理。先确认旧进程已回收，再用原基线复核，避免重复启动。 |
 | 有 CROSS | **停**。列出越界路径与 diff，不合并、不回退，等用户 |
 | 实现不对 | `send_message` 给同一个子代理，附审查意见；不要新开 |
 | 需求不对 | 改 issue 正文，重新 `work_assign` |
@@ -136,7 +138,7 @@ work_verify({ mode: "check", root: "<home>", worktrees: [<本波全部 worktree>
   ```
 
   五道闸门（需求完成 / PR 合并 / 未提交 / issue 关闭 / 会话归档）有 FAIL 就先把 FAIL 处理掉，
-  再汇报。细节与修法见 [home-repo-wrap-up](../home-repo-wrap-up/SKILL.md)。
+  再汇报。WARN、缺证据、残留作业均阻止归档与清理。细节与修法见 [home-repo-wrap-up](../home-repo-wrap-up/SKILL.md)。
 - 更新 Home Repo 总 issue 的 task list（勾掉完成的）
 - 汇报固定四段：本波做了哪些 issue、每个的 worktree 与分支、核验结论、收尾检查结果
 - 还有下一波就接着派；用户说过「派完等我确认」就停

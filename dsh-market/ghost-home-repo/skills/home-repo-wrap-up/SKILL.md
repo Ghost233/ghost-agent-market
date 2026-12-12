@@ -53,7 +53,7 @@ node <skill目录>/scripts/wrap-up.mjs --root <home> --issues "..." --json
 
 退出码：0 = 无 FAIL（可能含 WARN）；1 = 有阻塞项；2 = 参数/环境错误。
 
-进入清理前，用同一参数和 `--json` 保存本次报告，再运行 [闸门检查器](../home-repo-cleanup-worktrees/scripts/check-gates.mjs) 的 `node <脚本路径> <报告路径>`。该脚本要求五道闸门均为 OK；原检查退出码 0 也可能含 WARN。报告过期、WARN、FAIL 或未知时，先处理对应问题并重新检查。
+用 `--json` 保存本批收尾报告，只复用这次执行的结果。报告有效期 15 分钟。确认所有任务都已停止或明确移交，再运行 [闸门检查器](../home-repo-cleanup-worktrees/scripts/check-gates.mjs) 的 `node <脚本路径> <报告路径>`。该脚本要求五道闸门均为 OK；原检查退出码 0 也可能含 WARN。报告过期、WARN、FAIL 或未知时，先处理对应问题并重新检查。
 
 ## GitHub 账号
 
@@ -65,9 +65,9 @@ node <skill目录>/scripts/wrap-up.mjs --root <home> --issues "..." --json
 
 | 报告里出现 | 怎么修 |
 |---|---|
-| worktree/主检出不干净 | `git status` 看清楚，该提交的提交；确认是垃圾的删掉 |
+| worktree/主检出不干净 | `git status` 看清楚，该提交的提交；保留用途未确认的文件 |
 | 分支未推送 | `git push -u origin <branch>`。若 HTTPS 认证报错，核对该仓库的 Git 凭据助手和本次会话注入的账号。 |
-| 无 PR 且提交不在基线 | `gh pr create --base test`，正文写清验收证据 |
+| 无 PR 且提交不在基线 | 核对实际目标分支和授权，调用 `pr-review-diagrams` 后创建 PR 并交付审查证据 |
 | PR 仍 OPEN/DRAFT | 审查通过后合并；Draft 先转正 |
 | issue 仍 OPEN 但代码已合并 | 关掉它，并在评论里写合并提交或 PR 号 |
 | 空跑（0 提交 0 改动） | 这个任务没做，重新派或退回 |
