@@ -16,8 +16,9 @@
 //
 // 退出码：0 = 无 ERROR；1 = 有 ERROR；2 = 参数/环境错误。
 import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { run as execute, cliSignal } from '../../home-repo-coordinate/scripts/managed-process.mjs';
 import { join } from 'node:path';
+const signal = cliSignal();
 
 function die(code, message) {
   process.stderr.write(message + '\n');
@@ -34,7 +35,12 @@ for (let i = 0; i < argv.length; i++) {
   else if (flag === '--inventory') args.inventory = argv[++i] ?? '';
   else if (flag === '--json') args.json = true;
   else if (flag === '-h' || flag === '--help') {
-    process.stdout.write(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 22).join('\n') + '\n');
+    process.stdout.write(
+      readFileSync(new URL(import.meta.url), 'utf8')
+        .split('\n')
+        .slice(1, 22)
+        .join('\n') + '\n',
+    );
     process.exit(0);
   } else die(2, '未知参数: ' + flag);
 }
@@ -77,13 +83,12 @@ function parseInline(spec) {
 }
 
 /** 从目录的 origin 解析 owner/repo。 */
-function gitSlug(dir) {
-  try {
-    const remote = execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim();
-    return remote.replace(/^git@github\.com:/, '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '');
-  } catch {
-    return '';
-  }
+async function gitSlug(dir) {
+  const remote = (await execute('git', ['-C', dir, 'remote', 'get-url', 'origin'], { signal })).stdout.trim();
+  return remote
+    .replace(/^git@github\.com:/, '')
+    .replace(/^https:\/\/github\.com\//, '')
+    .replace(/\.git$/, '');
 }
 
 function loadInventory(path) {
@@ -104,37 +109,31 @@ function loadInventory(path) {
   };
 }
 
-function liveSource(root) {
-  const issueCache = new Map();
-  const homeCache = new Map();
-  const slugCache = new Map();
-  const homeSlug = gitSlug(root);
-  const ghView = (slug, number) => {
-    if (!slug) return undefined;
-    try {
-      const out = execFileSync('gh', ['issue', 'view', String(number), '--repo', slug, '--json', 'number,title,body'], {
-        encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      return JSON.parse(out);
-    } catch {
-      return undefined;
-    }
-  };
+async function liveSource(root) {
+  const homeSlug = await gitSlug(root);
+  const homes = new Map(),
+    slugs = new Map();
+  async function view(slug, number, fields) {
+    if (!slug) throw new Error('无法确定仓库');
+    const out = await execute('gh', ['issue', 'view', String(number), '--repo', slug, '--json', fields], {
+      signal,
+    });
+    const data = JSON.parse(out.stdout);
+    if (data?.number !== Number(number)) throw new Error('工单响应不匹配');
+    return data;
+  }
   return {
     homeSlug,
-    repoSlug(repo) {
-      if (!slugCache.has(repo)) slugCache.set(repo, gitSlug(join(root, repo)));
-      return slugCache.get(repo);
+    async repoSlug(repo) {
+      if (!slugs.has(repo)) slugs.set(repo, await gitSlug(join(root, repo)));
+      return slugs.get(repo);
     },
-    issue(repo, number) {
-      const key = repo + '#' + number;
-      if (!issueCache.has(key)) issueCache.set(key, ghView(this.repoSlug(repo), number));
-      return issueCache.get(key);
+    async issue(repo, number) {
+      return view(await this.repoSlug(repo), number, 'number,title,body');
     },
-    homeIssue(number) {
-      const key = String(number);
-      if (!homeCache.has(key)) homeCache.set(key, ghView(homeSlug, number));
-      return homeCache.get(key);
+    async homeIssue(number) {
+      if (!homes.has(number)) homes.set(number, await view(homeSlug, number, 'number,title'));
+      return homes.get(number);
     },
   };
 }
@@ -142,14 +141,25 @@ function liveSource(root) {
 const TOTAL_REF = /关联\s*Home\s*Repo\s*总\s*issue\s*#(\d+)/i;
 const ACCEPTANCE = /(^|\n)\s*#{1,6}\s*(验收|完成标准|acceptance)/i;
 
-function check(entry, source) {
-  const slug = source.repoSlug(entry.repo);
-  if (!slug) return { ...entry, status: 'ERROR', code: 'UNKNOWN-REPO', detail: `找不到子仓库目录 ${entry.repo}（或缺 origin）` };
-  const issue = source.issue(entry.repo, entry.issue);
+async function check(entry, source) {
+  const slug = await source.repoSlug(entry.repo);
+  if (!slug)
+    return {
+      ...entry,
+      status: 'ERROR',
+      code: 'UNKNOWN-REPO',
+      detail: `找不到子仓库目录 ${entry.repo}（或缺 origin）`,
+    };
+  const issue = await source.issue(entry.repo, entry.issue);
   if (!issue) {
-    const home = source.homeIssue(entry.issue);
+    const home = await source.homeIssue(entry.issue);
     if (home) {
-      return { ...entry, status: 'ERROR', code: 'MISPLACED', detail: `#${entry.issue} 在 Home Repo（${source.homeSlug}）：${home.title ?? ''}` };
+      return {
+        ...entry,
+        status: 'ERROR',
+        code: 'MISPLACED',
+        detail: `#${entry.issue} 在 Home Repo（${source.homeSlug}）：${home.title ?? ''}`,
+      };
     }
     return { ...entry, status: 'ERROR', code: 'MISSING', detail: `${slug} 与 Home Repo 都没有 #${entry.issue}` };
   }
@@ -158,7 +168,7 @@ function check(entry, source) {
   const total = TOTAL_REF.exec(body);
   if (!total) {
     warnings.push({ code: 'NO-TOTAL', detail: '正文缺「关联 Home Repo 总 issue #N」' });
-  } else if (source.homeSlug && !source.homeIssue(total[1])) {
+  } else if (source.homeSlug && !(await source.homeIssue(total[1]))) {
     warnings.push({ code: 'BAD-TOTAL', detail: `引用的总 issue #${total[1]} 在 Home Repo 里不存在` });
   }
   if (!ACCEPTANCE.test(body)) warnings.push({ code: 'NO-ACCEPT', detail: '正文没有验收标准段落' });
@@ -166,25 +176,37 @@ function check(entry, source) {
 }
 
 const entries = args.plan ? parsePlan(readFileSync(args.plan, 'utf8')) : parseInline(args.issues);
-const source = args.inventory ? loadInventory(args.inventory) : liveSource(args.root);
-const results = entries.map((entry) => check(entry, source));
+const source = args.inventory ? loadInventory(args.inventory) : await liveSource(args.root);
+const results = [];
+for (const entry of entries) {
+  try {
+    results.push(await check(entry, source));
+  } catch (error) {
+    results.push({ ...entry, status: 'ERROR', code: 'QUERY-FAILED', detail: error.message });
+    if (signal.aborted) break;
+  }
+}
 const counts = { OK: 0, WARN: 0, ERROR: 0 };
 for (const result of results) counts[result.status] += 1;
 
 if (args.json) {
   process.stdout.write(JSON.stringify({ ok: counts.ERROR === 0, counts, results }, null, 2) + '\n');
-  process.exit(counts.ERROR === 0 ? 0 : 1);
-}
-
-const width = Math.max(...results.map((r) => r.raw.length));
-for (const result of results) {
-  const head = result.raw.padEnd(width);
-  if (result.status === 'OK') process.stdout.write(`${head}  OK\n`);
-  else if (result.status === 'ERROR') process.stdout.write(`${head}  ERROR  ${result.code.padEnd(13)}${result.detail}\n`);
-  else {
-    process.stdout.write(`${head}  WARN   ${result.warnings.map((w) => w.code).join(',')}\n`);
-    for (const warning of result.warnings) process.stdout.write(`${' '.repeat(width)}         ${warning.code}: ${warning.detail}\n`);
+  process.exitCode = counts.ERROR === 0 ? 0 : 1;
+} else {
+  const width = Math.max(...results.map((r) => r.raw.length));
+  for (const result of results) {
+    const head = result.raw.padEnd(width);
+    if (result.status === 'OK') process.stdout.write(`${head}  OK\n`);
+    else if (result.status === 'ERROR')
+      process.stdout.write(`${head}  ERROR  ${result.code.padEnd(13)}${result.detail}\n`);
+    else {
+      process.stdout.write(`${head}  WARN   ${result.warnings.map((w) => w.code).join(',')}\n`);
+      for (const warning of result.warnings)
+        process.stdout.write(`${' '.repeat(width)}         ${warning.code}: ${warning.detail}\n`);
+    }
   }
+  process.stdout.write(
+    `\n共 ${results.length} 条：OK ${counts.OK} / WARN ${counts.WARN} / ERROR ${counts.ERROR}\n`,
+  );
+  process.exitCode = counts.ERROR === 0 ? 0 : 1;
 }
-process.stdout.write(`\n共 ${results.length} 条：OK ${counts.OK} / WARN ${counts.WARN} / ERROR ${counts.ERROR}\n`);
-process.exit(counts.ERROR === 0 ? 0 : 1);

@@ -44,7 +44,7 @@ mkdir -p scripts templates docs/standards
 
 ### 6. 创建辅助脚本
 
-创建 scripts/create-worktree.sh，用于创建 worktree。
+用随包 `scripts/init.sh` 安装整套协调脚本，保留两个 Shell 入口及其同目录 Node 实现和 `managed-process.mjs`。仓库已有初始化文件时先核对本地改动。
 
 ## 下一步
 

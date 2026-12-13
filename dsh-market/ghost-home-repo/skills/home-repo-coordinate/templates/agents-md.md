@@ -15,9 +15,9 @@
 
 1. 在本仓库讨论总设计，创建总 issue
 2. 拆任务到各仓库，创建仓库 issue（引用总 issue）
-3. 用 `scripts/create-worktree.sh` 创建 worktree
-4. 启动子代理，prompt 里包含完整上下文
-5. 子代理完成后，更新总 issue
+3. 根负责人在派单前统一记录一份 `work_verify` 快照，保留本波 `baseline`。
+4. 用 `work_assign` 建树派单，执行层只回报自己的工作树、变动和回收结果。
+5. 全部回报后，用原 `baseline` 和本波所有工作树统一检查。失败或未确认回收时暂停合并与清理。
 
 ## 子代理 Prompt 模板
 
@@ -28,7 +28,7 @@
 ### 目录结构
 
 - 主 checkout：`<repo>/`，只用于参考，不给 agent 工作
-- Worktree：`<repo>.worktrees/<issue>-<slug>/`，agent 的工作区
+- Worktree：`worktrees/<repo>/<issue>-<slug>/`，agent 的工作区
 
 ### 子代理权限
 
@@ -40,7 +40,7 @@
 权限：
 - 读写：只允许在这个 worktree 里
 - 只读：可以读其他仓库的主 checkout（../<repo>/），但不能改
-- 禁止：不要读其他仓库的 worktree（../<repo>.worktrees/）和 .agent-context.md
+- 禁止：不要读其他仓库的 worktree（../worktrees/<repo>/）和 .agent-context.md
 
 如果需要其他仓库的配合，在总 issue 里评论。
 ```

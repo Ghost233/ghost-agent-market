@@ -13,5 +13,5 @@ description: Home Repo 第二层的规格交付入口。由 work_assign 派单�
 - 用 `work_assign({ repo, task, shareWorktree: true, name, instructions })` 派第三层实现和只读审查。同一波最多三个，并受当前会话可用并发槽位限制。给实现成员明确写入文件和验收条件；给审查成员阶段基准、候选与规格指针。核对派单回执的 worktree 和分支。
 - 派实现任务时写明在回报前加载 `simplify-design`。若实现者无法调用该技能，从本入口安装目录读取 [随包简化正文](references/simplify-design.md)，将正文随实现任务传给它。
 - 第二层在当前 worktree 验收、集成、暂存本任务文件和提交。第三层在授权范围内写代码，由第二层统一执行 Git 写操作。根 Lead 负责推送、PR 和合并。需要改主 checkout、其他仓库或协调冲突时通知根 Lead。
-- 使用 `pwd -P` 获取实际 worktree 路径，回报前按派单约定执行 `work_verify`。同波边界由根 Lead 用全部预期 worktree 核验，若出现 CROSS 就定位实际越界改动。
+- 使用 `pwd -P` 获取实际 worktree 路径，第二、三层回报工作树、改动、验证和作业回收结果。仅根 Lead 负责每波一次快照和一次 `work_verify` 整批核验。仍有后台进程或无法确认回收时，回报任务标识和原因，暂停依赖它的工作。
 - 向根 Lead 回报实际 worktree、分支和提交、逐项验收结果、命令和真实退出码、审查及修复结果、未决问题。

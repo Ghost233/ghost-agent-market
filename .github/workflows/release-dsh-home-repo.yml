@@ -12,6 +12,10 @@ on:
       - 'tooling/build-dsh-matt.mjs'
       - 'tests/test_dsh_home_repo_bundle.mjs'
       - 'tests/test_dsh_home_repo_model_settings.mjs'
+      - 'tests/test_home_resources.mjs'
+      - 'tests/test_home_fail_closed.mjs'
+      - 'tests/test_home_lifecycle.mjs'
+      - 'tests/stress_home_resources.mjs'
   workflow_dispatch:
 
 permissions:
@@ -41,6 +45,13 @@ jobs:
         run: node tests/test_dsh_home_repo_bundle.mjs
       - name: Test model settings behavior
         run: node tests/test_dsh_home_repo_model_settings.mjs
+      - name: Check process cleanup and workspace boundaries
+        timeout-minutes: 4
+        run: |
+          node tests/test_home_resources.mjs
+          node tests/test_home_fail_closed.mjs
+          node tests/test_home_lifecycle.mjs
+          node --expose-gc tests/stress_home_resources.mjs
       - name: Pack bundle and stage release files
         shell: bash
         run: |
@@ -57,6 +68,10 @@ jobs:
           for f in package/index.mjs package/catalog.json package/cordis.patch.yml \
                    package/skills/home-repo-init/SKILL.md \
                    package/skills/home-repo-coordinate/SKILL.md \
+                   package/skills/home-repo-coordinate/scripts/managed-process.mjs \
+                   package/skills/home-repo-coordinate/scripts/new-worktree.mjs \
+                   package/skills/home-repo-coordinate/scripts/verify-boundaries.mjs \
+                   package/skills/pr-review-diagrams/templates/managed-process.mjs \
                    package/skills/home-repo-run/SKILL.md \
                    package/skills/home-repo-issue-audit/SKILL.md \
                    package/skills/home-repo-spec-delivery/SKILL.md \
