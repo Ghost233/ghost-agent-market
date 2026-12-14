@@ -15,7 +15,7 @@
 
 1. 在本仓库讨论总设计，创建总 issue
 2. 拆任务到各仓库，创建仓库 issue（引用总 issue）
-3. 根负责人在派单前统一记录一份 `work_verify` 快照，保留本波 `baseline`。
+3. 根负责人派单前用 `work_verify({ mode: "snapshot", repos: [本波目标子仓库目录名] })`，保留本波 `baseline`。
 4. 用 `work_assign` 建树派单，执行层只回报自己的工作树、变动和回收结果。
 5. 全部回报后，用原 `baseline` 和本波所有工作树统一检查。失败或未确认回收时暂停合并与清理。
 

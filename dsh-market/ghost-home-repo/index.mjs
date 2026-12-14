@@ -1,6 +1,6 @@
 import { run as execFileAsync } from './skills/home-repo-coordinate/scripts/managed-process.mjs';
 import { existsSync, readFileSync, watch } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Schema from '@deepseek-ai/schemastery';
@@ -117,7 +117,7 @@ function homeModeText(agent, config) {
     '派单：',
     '- 用 work_assign({repo, issue, slug})；顶层直接调 subagent / subagent_fork 会被拒绝。',
     '- 并发槽位 8 且整棵树共享，一波最多派 3 个，给第三层留嵌套余量。',
-    '- 派单前 work_verify({mode:"snapshot"})；保存返回的 baseline，一波结束后 work_verify({mode:"check", baseline, worktrees:[...本波全部 worktree]})。',
+    '- 派单前 work_verify({mode:"snapshot", repos:[...本波目标子仓库目录名]})；保存返回的 baseline，一波结束后 work_verify({mode:"check", baseline, worktrees:[...本波全部 worktree]})。',
     '- 核验只由根负责人执行。缺基线、取消、超时或 ERROR 时停止派单和清理，确认回收后再处理。',
     '',
     '分层模型（本插件事先绑定，子代理不能自选）：',
@@ -132,7 +132,7 @@ const PR_DELIVERY_PROMPT = [
 
 // ---------- work_verify：跨仓库改动边界核查 ----------
 // 不依赖任何 DSH 包：直接构造 ToolDefinition（name/description/parameters/output/execute）。
-function workVerifyTool() {
+function workVerifyTool(ctx = {}) {
   return {
     name: 'work_verify',
     description: '核对跨仓库改动边界。每波由根负责人做一次 snapshot，check 必须传回同批 baseline，报告 HEAD 或工作区状态、文件内容变化，并把不在预期范围内的判为越界。派单前用 mode=snapshot 记基线，派单后跑 check 验收；一波并行多个子代理时用 worktrees 数组一次传全部预期 worktree，否则同批其他 worktree 的改动会被误判越界。',
@@ -141,6 +141,7 @@ function workVerifyTool() {
       properties: {
         root: { type: 'string', description: 'home repo 绝对路径；省略时用当前会话工作目录' },
         mode: { type: 'string', enum: ['check', 'snapshot'], description: '默认 check；snapshot 记录新基线' },
+        repos: { type: 'array', items: { type: 'string' }, description: '仅 snapshot 使用。本波目标子仓库目录名，从 Home Repo 根发起时在记录基线前初始化本地 Git 账号' },
         repo: { type: 'string', description: '仓库目录名，如 ghost-agent-market' },
         issue: { type: 'string', description: 'issue 号' },
         slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
@@ -185,8 +186,30 @@ function workVerifyTool() {
       }
       if (mode === 'check') for (const path of expected) argv.push('--expect', path);
       try {
+        let env = SCRIPT_ENV;
+        if (mode === 'snapshot' && args.repos?.length && cwd && !agentDepth(exec.agent)) {
+          const stat = name => lstat(join(cwd, name)).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+          });
+          const marker = await stat(HOME_MARKER);
+          const declaration = marker && await stat('.ghswitch');
+          if (declaration) {
+            const [rootInfo, cwdInfo] = await Promise.all([lstat(root), lstat(cwd)]);
+            if (!marker.isFile() || !declaration.isFile() || !rootInfo.isDirectory() || !cwdInfo.isDirectory()
+                || await realpath(cwd) !== await realpath(root)) {
+              return { ok: false, exitCode: 2, report: 'ERROR: 账号初始化要求从真实 Home Repo 根发起' };
+            }
+            const { GH_CONFIG_DIR: _ambientProfile, ...baseEnv } = SCRIPT_ENV;
+            try {
+              env = ghEnvFor(ctx, cwd, baseEnv);
+            } catch {
+              return { ok: false, exitCode: 2, report: 'ERROR: 无法解析 Home Repo 的 Station 账号环境' };
+            }
+            for (const repo of args.repos) argv.push(`--repo=${repo}`);
+          }
+        }
         const { stdout, stderr, code } = await execFileAsync(process.execPath, argv, {
-          cwd: root, env: SCRIPT_ENV, timeout: 185000, grace: 3000, signal: exec?.signal, accepted: [0, 1, 2],
+          cwd: root, env, timeout: 185000, grace: 3000, signal: exec?.signal, accepted: [0, 1, 2],
         });
         const report = `${stdout}${stderr}`.trim();
         const baseline = mode === 'snapshot' ? /^基线已记录: (.+)/.exec(stdout)?.[1] : undefined;
@@ -290,8 +313,8 @@ const ORIGIN_GIT = /^git@github\.com:/;
 const ORIGIN_HTTPS = /^https:\/\/github\.com\//;
 
 // 与 Station Bash 和侧栏终端共用发起会话的仓库账号。独立 DSH 沿用宿主环境。
-function ghEnvFor(ctx, sessionCwd) {
-  return ctx.get?.('stationGitHubAccount')?.environment(sessionCwd, SCRIPT_ENV) ?? SCRIPT_ENV;
+function ghEnvFor(ctx, sessionCwd, baseEnv = SCRIPT_ENV) {
+  return ctx.get?.('stationGitHubAccount')?.environment(sessionCwd, baseEnv) ?? baseEnv;
 }
 
 /** 解析某个目录 origin 指向的 <owner>/<repo>；解析不出来返回空串。 */
@@ -669,7 +692,7 @@ export function apply(ctx, config) {
   const onEffect = typeof ctx.effect === 'function' ? (fn) => ctx.effect(fn) : (fn) => { fn(); };
   const hasTools = ctx.tools !== undefined;
   if (hasTools) {
-    onEffect(() => ctx.tools.register(workVerifyTool()));
+    onEffect(() => ctx.tools.register(workVerifyTool(ctx)));
     onEffect(() => ctx.tools.register(workAssignTool(ctx, config)));
     onEffect(() => ctx.tools.register(workIssueTool(ctx)));
   }
@@ -709,7 +732,7 @@ export function apply(ctx, config) {
     // auto：只在这套 Home Repo 框架内生效，普通会话不受限制。
     if (activation === 'auto' && !findHomeRoot(execution.agent?.session?.header?.cwd)) return undefined;
     return {
-      reason: '顶层会话不直接开子代理。请改用 work_assign({ repo, issue, slug })，它会为这个 issue 建隔离 worktree 并把子代理的 cwd 指到那里；需要先记基线就调 work_verify({ mode: "snapshot" })。',
+      reason: '顶层会话不直接开子代理。请改用 work_assign({ repo, issue, slug })，它会为这个 issue 建隔离 worktree 并把子代理的 cwd 指到那里；先调用 work_verify({ mode: "snapshot", repos: [本波目标子仓库目录名] }) 记基线。',
     };
   }));
   ctx.skills.registerProvider((control) => {

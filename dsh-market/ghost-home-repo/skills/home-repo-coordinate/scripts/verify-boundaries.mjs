@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, readlink, realpath, link, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { cliSignal, run } from './managed-process.mjs';
 
 const signal = cliSignal();
@@ -121,12 +122,20 @@ async function main() {
       out: { type: 'string' },
       baseline: { type: 'string' },
       expect: { type: 'string', multiple: true },
+      repo: { type: 'string', multiple: true },
       all: { type: 'boolean' },
     },
   });
   if (!['snapshot', 'check'].includes(mode)) throw new Error('use snapshot or check');
   const root = await realpath(opts.root || process.cwd());
   const ctx = join(root, 'worktrees', '_ctx');
+  const initialize = mode === 'snapshot' && opts.repo?.length;
+  if (initialize) {
+    for (const path of [join(root, 'worktrees'), ctx]) {
+      const info = await lstat(path).catch(missing);
+      if (info && !info.isDirectory()) throw new Error('快照目录必须位于 Home Repo 内的真实目录中');
+    }
+  }
   const expected = new Set(await Promise.all((opts.expect ?? []).map((p) => realpath(p))));
   if (mode === 'check' && !opts.baseline) throw new Error('check requires --baseline from snapshot');
   await mkdir(ctx, { recursive: true });
@@ -162,6 +171,17 @@ async function main() {
         [...previous.values()].some((v) => !/^[a-f0-9]{64}$/.test(v))
       )
         throw new Error('invalid baseline');
+    }
+    if (initialize) {
+      const declaration = await lstat(join(root, '.ghswitch')).catch(missing);
+      if (declaration && !declaration.isFile()) throw new Error('Home Repo 的 .ghswitch 必须是普通文件');
+      if (declaration) {
+        const script = fileURLToPath(new URL('./initialize-local-git.py', import.meta.url));
+        const result = await run('python3', ['-B', script, root, '--', ...opts.repo], {
+          cwd: root, signal, accepted: [0, 2], timeout: 90000, grace: 3000,
+        }).catch(() => { throw new Error('无法运行本地 Git 账号初始化，请检查 Python 3.9+ 和运行状态'); });
+        if (result.code !== 0) throw new Error(result.stderr.trim() || '本地 Git 账号初始化失败');
+      }
     }
     const dirs = await workspaces(root);
     if (!dirs.length) throw new Error('no workspaces');
