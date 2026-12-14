@@ -71,6 +71,8 @@ jobs:
                    package/skills/home-repo-coordinate/scripts/managed-process.mjs \
                    package/skills/home-repo-coordinate/scripts/new-worktree.mjs \
                    package/skills/home-repo-coordinate/scripts/verify-boundaries.mjs \
+                   package/skills/home-repo-coordinate/scripts/initialize-local-git.py \
+                   package/skills/home-repo-coordinate/scripts/configure_local_git.py \
                    package/skills/pr-review-diagrams/templates/managed-process.mjs \
                    package/skills/home-repo-run/SKILL.md \
                    package/skills/home-repo-issue-audit/SKILL.md \

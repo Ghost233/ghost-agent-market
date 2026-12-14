@@ -1,7 +1,7 @@
 // dsh-ghost-home-repo 子仓库 skill 发现 Provider 冒烟测试。
 // 由 .github/workflows/release-dsh-home-repo.yml 在 validate 阶段执行。
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -10,6 +10,12 @@ import { gunzipSync } from 'node:zlib';
 
 const root = mkdtempSync(join(tmpdir(), 'homerepo-test-'));
 process.once('exit', () => rmSync(root, {recursive:true,force:true}));
+
+// Keep the global fixture distinct from every repository-local identity.
+const globalGit = join(root, "gitconfig");
+writeFileSync(globalGit, "[user]\n  name = Global Fixture\n  email = global@example.test\n");
+process.env.GIT_CONFIG_GLOBAL = globalGit;
+process.env.GIT_CONFIG_NOSYSTEM = "1";
 
 // 仓库 A：.agents/skills/deploy-release
 mkdirSync(join(root, 'GhostNexus', '.agents', 'skills', 'deploy-release'), { recursive: true });
@@ -576,6 +582,153 @@ for (const { args, profile } of accountCalls) {
 assert.equal(accountCalls.filter(({ args }) => args[2] === '8').length, 1, '认证失败后不回退宿主账户');
 assert.equal(accountCalls.filter(({ args }) => args[2] === '9').length, 1, '派单仅查询一次工单');
 assert.equal(accountCalls.filter(({ args }) => args[2] === '404' && args.includes('example/home')).length, 1, '归属提示查询使用同一账号');
+
+// Snapshot uses the initiating Station account before recording the baseline.
+{
+  const identityHome = makeRepo("identity home");
+  const identityRepo = makeRepo("identity home/IdentityRepo");
+  const identityGit = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+  writeFileSync(join(identityHome, ".dsh-home-repo"), "");
+  writeFileSync(join(identityHome, ".ghswitch"), "FixtureAccount\n");
+  identityGit(identityHome, "config", "user.name", "Fixture Name");
+  identityGit(identityHome, "config", "user.email", "fixture@example.test");
+  writeFileSync(join(identityHome, ".git/info/exclude"), "/.ghswitch\n/worktrees/\n");
+  identityGit(identityRepo, "config", "--unset", "user.name");
+  identityGit(identityRepo, "config", "--unset", "user.email");
+  identityGit(identityRepo, "remote", "add", "origin", "https://github.com/example/identity.git");
+  assert.match(identityGit(identityRepo, "var", "GIT_AUTHOR_IDENT"), /^Global Fixture <global@example.test> /);
+  const identityProfile = join(root, "profile with spaces", "FixtureAccount");
+  const identityBin = join(root, "identity-bin");
+  mkdirSync(identityProfile, { recursive: true });
+  mkdirSync(identityBin);
+  writeFileSync(join(identityBin, "gh"), [
+    "#!/bin/sh",
+    'if test "$1 $2 $3" = "auth git-credential get"; then',
+    '  test -z "$GH_TOKEN$GITHUB_TOKEN$GH_DEBUG" || exit 4',
+    '  test "${GH_CONFIG_DIR##*/}" = FixtureAccount || exit 5',
+    '  printf "username=FixtureAccount\\npassword=fixture-password\\n\\n"',
+    '  exit 0',
+    "fi",
+    'test "$1 $2 $3 $4 $5 $6" = "api --hostname github.com user --jq .login" || exit 3',
+    'test -z "$GH_TOKEN$GITHUB_TOKEN$GH_DEBUG" || exit 4',
+    'test "${GH_CONFIG_DIR##*/}" = FixtureAccount || exit 5',
+    "echo fixtureaccount",
+    "",
+  ].join("\n"), { mode: 0o700 });
+  const identityVerify = workVerifyTool({ get(name) {
+    if (name === "stationGitHubAccount") return { environment(cwd, env) {
+      assert.equal(cwd, identityHome);
+      return { ...env, PATH: `${identityBin}:${env.PATH}`, GH_CONFIG_DIR: identityProfile, GH_TOKEN: "masked" };
+    } };
+  } });
+  const identityExec = { agent: { session: { header: { cwd: identityHome } } } };
+  const identitySnapshot = await identityVerify.execute({ mode: "snapshot", repos: ["IdentityRepo"] }, identityExec);
+  assert.equal(identitySnapshot.ok, true, identitySnapshot.report);
+  assert.equal(identityGit(identityRepo, "config", "--local", "--get", "user.name"), "Fixture Name");
+  assert.equal(identityGit(identityRepo, "config", "--local", "--get", "user.email"), "fixture@example.test");
+  assert.equal(identityGit(identityRepo, "config", "--local", "--get-urlmatch", "credential.username", "https://github.com/example/identity.git"), "FixtureAccount");
+  assert.equal(readFileSync(join(identityRepo, ".ghswitch"), "utf8"), "FixtureAccount\n");
+  identityGit(identityRepo, "check-ignore", "--quiet", "--", ".ghswitch");
+  const credentials = execFileSync("git", ["-C", identityRepo, "credential", "fill"], {
+    input: "protocol=https\nhost=github.com\npath=example/identity.git\n\n",
+    encoding: "utf8",
+    env: { ...process.env, GH_TOKEN: "unrelated", GH_CONFIG_DIR: "/invalid", GIT_TERMINAL_PROMPT: "0" },
+  });
+  assert.ok(credentials.split("\n").includes("username=FixtureAccount"), "Git resolved the expected fixture account");
+  assert.equal((await identityVerify.execute({ mode: "check", baseline: identitySnapshot.baseline }, identityExec)).ok, true);
+
+  const identityCheck = (args, cwd = identityHome) => identityVerify.execute(args, { agent: { session: { header: { cwd } } } });
+  const existingWorktree = join(identityHome, "worktrees", "identity-check");
+  identityGit(identityRepo, "worktree", "add", "-b", "fixture/worktree", existingWorktree);
+  for (const role of ["AUTHOR", "COMMITTER"]) {
+    assert.match(identityGit(existingWorktree, "var", `GIT_${role}_IDENT`), /^Fixture Name <fixture@example.test> /);
+  }
+  const identityConfig = join(identityRepo, ".git/config");
+  for (const scope of ["https://github.com", "https://github.com/example/identity.git"]) {
+    const key = `credential.${scope}.helper`;
+    const helper = identityGit(identityRepo, "config", "--local", "--get", key);
+    identityGit(identityRepo, "config", "--local", "--unset-all", key);
+    identityGit(identityRepo, "config", "--local", "--add", key, "");
+    identityGit(identityRepo, "config", "--local", "--add", key, helper.replace("!env ", "!/usr/bin/env  "));
+  }
+  const configured = readFileSync(identityConfig);
+  const snapshot = await identityCheck({ mode: "snapshot", repos: ["IdentityRepo", "IdentityRepo"] });
+  assert.equal(snapshot.ok, true, snapshot.report);
+  assert.deepEqual(readFileSync(identityConfig), configured, "equivalent config is left intact");
+
+  const unlisted = makeRepo("identity home/Unlisted");
+  const conflictRepo = makeRepo("identity home/ZConflicting");
+  identityGit(unlisted, "config", "--unset", "user.name");
+  identityGit(unlisted, "config", "--unset", "user.email");
+  const inspectConfig = (repo) => readFileSync(join(repo, ".git/config"));
+  const unlistedConfig = inspectConfig(unlisted);
+  const conflictConfig = inspectConfig(conflictRepo);
+  for (const args of [
+    { mode: "snapshot" },
+    { mode: "snapshot", repos: [] },
+    { mode: "snapshot", repos: ["Unlisted"] },
+  ]) {
+    const cwd = args.repos?.length ? unlisted : identityHome;
+    const result = await identityCheck(args, cwd);
+    assert.equal(result.ok, true, result.report);
+    assert.deepEqual(inspectConfig(unlisted), unlistedConfig);
+  }
+  const readonlyBaseline = await identityCheck({ mode: "snapshot" });
+  assert.equal(readonlyBaseline.ok, true, readonlyBaseline.report);
+  const readonly = await identityCheck({ mode: "check", repos: ["Unlisted"], baseline: readonlyBaseline.baseline });
+  assert.equal(readonly.ok, true, readonly.report);
+  assert.deepEqual(inspectConfig(unlisted), unlistedConfig);
+
+  const detached = makeRepo("external checkout");
+  symlinkSync(detached, join(identityHome, "LinkedCheckout"));
+  identityGit(unlisted, "worktree", "add", "-b", "fixture/direct-worktree", join(identityHome, "LinkedWorktree"));
+  const conflict = await identityCheck({ mode: "snapshot", repos: ["Unlisted", "ZConflicting"] });
+  assert.match(conflict.report, /已有 Git 本地提交身份不同或不完整/);
+  assert.deepEqual(inspectConfig(conflictRepo), conflictConfig);
+  identityGit(conflictRepo, "config", "user.name", "Fixture Name");
+  identityGit(conflictRepo, "config", "--unset", "user.email");
+  assert.match((await identityCheck({ mode: "snapshot", repos: ["ZConflicting"] })).report, /已有 Git 本地提交身份不同或不完整/);
+  for (const repo of ["../external checkout", detached, "LinkedCheckout", "LinkedWorktree", "worktrees/identity-check", "missing"]) {
+    const result = await identityCheck({ mode: "snapshot", repos: ["Unlisted", repo] });
+    assert.equal(result.ok, false, result.report);
+    assert.equal(result.baseline, undefined);
+  }
+  const forged = await identityCheck({ mode: "snapshot", root: detached, repos: ["Unlisted"] });
+  assert.equal(forged.ok, false, forged.report);
+  assert.deepEqual(inspectConfig(unlisted), unlistedConfig);
+  assert.throws(() => readFileSync(join(unlisted, ".ghswitch")), { code: "ENOENT" });
+
+  writeFileSync(join(unlisted, ".gitignore"), "!/.ghswitch\n");
+  const impossibleIgnore = await identityCheck({ mode: "snapshot", repos: ["Unlisted"] });
+  assert.equal(impossibleIgnore.ok, false, impossibleIgnore.report);
+  assert.deepEqual(inspectConfig(unlisted), unlistedConfig);
+  assert.throws(() => readFileSync(join(unlisted, ".ghswitch")), { code: "ENOENT" });
+  writeFileSync(join(unlisted, ".ghswitch"), "OtherAccount\n");
+  assert.match((await identityCheck({ mode: "snapshot", repos: ["Unlisted"] })).report, /已有 \.ghswitch 与 Home Repo 账号不同/);
+  identityGit(unlisted, "add", ".ghswitch");
+  assert.match((await identityCheck({ mode: "snapshot", repos: ["Unlisted"] })).report, /\.ghswitch 已被 Git 跟踪/);
+  assert.deepEqual(inspectConfig(unlisted), unlistedConfig);
+
+  identityGit(identityRepo, "remote", "set-url", "origin", "https://FixtureAccount:fixture-secret@github.com/example/identity.git");
+  const rejectedRemote = await identityCheck({ mode: "snapshot", repos: ["IdentityRepo"] });
+  assert.equal(rejectedRemote.ok, false, rejectedRemote.report);
+  assert.ok(!rejectedRemote.report.includes("fixture-secret"));
+  const withoutStation = await workVerifyTool().execute({ mode: "snapshot", repos: ["IdentityRepo"] }, identityExec);
+  assert.match(withoutStation.report, /Station 未为 Home Repo 根提供匹配的 gh 账号目录/);
+  const legacy = makeRepo("legacy identity home");
+  writeFileSync(join(legacy, ".dsh-home-repo"), "");
+  makeRepo("legacy identity home/Repo");
+  const legacyVerify = workVerifyTool({ get() { throw new Error("Station lookup should be skipped"); } });
+  const legacyResult = await legacyVerify.execute({ mode: "snapshot", repos: ["Repo"] }, { agent: { session: { header: { cwd: legacy } } } });
+  assert.equal(legacyResult.ok, true, legacyResult.report);
+
+  const helperSource = "plugins/ghost-agent-skills/skills/configure-gh-account/scripts/configure_local_git.py";
+  const bundledHelper = new URL("../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/configure_local_git.py", import.meta.url);
+  for (const market of ["codex-market", "claude-code-market"]) {
+    assert.deepEqual(readFileSync(bundledHelper), readFileSync(new URL(`../${market}/${helperSource}`, import.meta.url)));
+  }
+
+}
 
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 

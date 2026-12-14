@@ -107,7 +107,9 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 |---|---|
 | `work_issue` | 把拆出来的任务落成**子仓库** issue，可选校验并追加「关联 Home Repo 总 issue #N」 |
 | `work_assign` | 建 worktree、抓 issue 原文、以 `cwd` 注入方式派单；可选 `instructions` 附执行纪律；issue 号不属于该子仓库时给出归属提示 |
-| `work_verify` | 根负责人每波一次 snapshot，check 显式传本波 baseline（有效期 24 小时），`worktrees` 数组可一次核验一波并行的全部 worktree |
+| `work_verify` | 根负责人每波用 `snapshot` 传入 `repos`（本波目标子仓库目录名），再用 `check` 传入本波 `baseline`（有效期 24 小时）及全部 `worktrees` |
+
+从 Station 的 Home Repo 根会话发起，且根仓库有已忽略的 `.ghswitch` 时，`snapshot` 在记录基线前验证 Station 的 gh 登录，并将根仓库 Git 本地姓名、邮箱和 GitHub HTTPS 账号绑定应用到 `repos` 明确列出的直属主检出。需要 Python 3.9+。新建的 `.ghswitch` 使用 Git 本地忽略规则，linked worktree 继承主检出的配置。遇到已有配置冲突时，工具报错并暂停本波。省略 `repos` 或直接打开子仓库时，快照沿用原有扫描行为。
 
 ### 资源限制与故障恢复
 

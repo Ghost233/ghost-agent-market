@@ -109,7 +109,7 @@ work_assign({ repo, issue, slug, instructions: [
 无独立工单的必要工作由负责人执行或按既有交付流程组织；根据各自前置条件安排并验收，不随关联工单完成自动标为完成。
 
 ```
-const { ok, baseline } = await work_verify({ mode: "snapshot", root: "<home>" })
+const { ok, baseline } = await work_verify({ mode: "snapshot", root: "<home>", repos: [<本波所有目标子仓库目录名>] })
 // 只有 ok 且取得本波 baseline 才派单，由根负责人保管该路径。
 work_assign({ repo, issue, slug, instructions })   // 每个任务一次；name 用 impl-<repo>-<issue>；
                                                     // instructions 采用上一节对应的执行纪律
