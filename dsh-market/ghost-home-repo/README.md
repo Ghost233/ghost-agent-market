@@ -107,13 +107,13 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 |---|---|
 | `work_issue` | 把拆出来的任务落成**子仓库** issue，可选校验并追加「关联 Home Repo 总 issue #N」 |
 | `work_assign` | 建 worktree、抓 issue 原文、以 `cwd` 注入方式派单；可选 `instructions` 附执行纪律；issue 号不属于该子仓库时给出归属提示 |
-| `work_verify` | 根负责人每波用 `snapshot` 传入 `repos`（本波目标子仓库目录名），再用 `check` 传入本波 `baseline`（有效期 24 小时）及全部 `worktrees` |
+| `work_verify` | 根负责人每波用 `snapshot` 传入 `repos`（本波目标子仓库目录名）只记录这些仓库的主检出，再用 `check` 传入本波 `baseline`（有效期 24 小时）及全部 `worktrees`，只核验预期 worktree 及其所属仓库主检出 |
 
-从 Station 的 Home Repo 根会话发起，且根仓库有已忽略的 `.ghswitch` 时，`snapshot` 在记录基线前验证 Station 的 gh 登录，并将根仓库 Git 本地姓名、邮箱和 GitHub HTTPS 账号绑定应用到 `repos` 明确列出的直属主检出。需要 Python 3.9+。新建的 `.ghswitch` 使用 Git 本地忽略规则，linked worktree 继承主检出的配置。遇到已有配置冲突时，工具报错并暂停本波。省略 `repos` 或直接打开子仓库时，快照沿用原有扫描行为。
+从 Station 的 Home Repo 根会话发起，且根仓库有已忽略的 `.ghswitch` 时，`snapshot` 在记录基线前验证 Station 的 gh 登录，并将根仓库 Git 本地姓名、邮箱和 GitHub HTTPS 账号绑定应用到 `repos` 明确列出的直属主检出。需要 Python 3.9+。新建的 `.ghswitch` 使用 Git 本地忽略规则，linked worktree 继承主检出的配置。遇到已有配置冲突时，工具报错并暂停本波。`snapshot` 只记录仓库主检出，不扫描关联 worktree 或分支；省略 `repos` 时记录所有仓库主检出。`check` 必须显式传入本批预期 worktree，只核验这些 worktree 及其所属仓库的主检出，不扫描其他会话的工作树或分支。
 
 ### 资源限制与故障恢复
 
-一个 Home 根同时只运行一次边界扫描，每次最多并行 3 个 Git 查询。扫描限时 180 秒，单次 Git 查询限时 30 秒。新建工作树不再隐式记录基线。检查错误或取消时保留工作树，停止合并和清理。遇到遗留的 `worktrees/_ctx/verify.lock`，先核对所属 PID 和后代，确认任务已结束后再移除对应锁。旧 TSV 快照仅供人工复查。
+同一 Home 根的同一会话同时只运行一次边界扫描；扫描锁按会话隔离，无会话 ID 的手工调用共用 `verify.lock`。每次最多并行 3 个 Git 查询，扫描限时 180 秒，单次 Git 查询限时 30 秒。新建工作树不再隐式记录基线。检查错误或取消时保留工作树，停止合并和清理。遇到遗留的 `worktrees/_ctx/verify*.lock`，先核对所属 PID 和后代，确认任务已结束后再移除对应锁。旧 TSV 快照仅供人工复查。
 
 ### Lead Agent 协调模式
 
@@ -126,7 +126,7 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 
 - 每个 feature 在独立的 worktree 里开发
 - `work_assign` 用 `startActivation({ cwd })` 让子代理**真的从 worktree 启动**
-- `work_verify` 对照派单前记的基线，把不在预期范围内的改动标成 `CROSS`；不判定子任务是否完成
+- `work_verify` 对照派单前记的基线，只核验本批预期 worktree 及其所属仓库主检出，把相关主检出的越界改动标成 `CROSS`；不扫描其他会话的工作树或分支，不判定子任务是否完成
 - 第二层从 [home-repo-spec-delivery](skills/home-repo-spec-delivery/SKILL.md) 进入 `spec-delivery`，按共用流程验收产物和复跑结果。共享派单回执显示工作树实际分支。
 - 边界靠核验兜底，不靠措辞
 

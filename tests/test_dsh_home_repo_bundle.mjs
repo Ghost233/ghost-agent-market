@@ -296,20 +296,34 @@ let report = await verify.execute({ mode: 'snapshot', root }, shellExec);
 const baseline = report.baseline;
 assert.equal(report.ok, true, '基线记录成功: ' + report.report);
 
-// 两个 worktree 各自产生改动，模拟一波并行派单
+// 两个同仓库 worktree 各自产生改动，模拟并行会话的独立任务
 writeFileSync(join(wtA, 'a.txt'), 'A\n');
 writeFileSync(join(wtB, 'b.txt'), 'B\n');
 
-// 只传一个 worktree：同批另一个会被误判越界 —— 这是多 worktree 参数存在的理由
+// 只核验本批预期 worktree：其他会话的 worktree 不进范围，也不算 CROSS
 report = await verify.execute({ mode: 'check', root, baseline, worktree: wtA }, shellExec);
-assert.equal(report.ok, false, '单 worktree 核验会把同批其他 worktree 误判为越界');
-assert.ok(report.report.includes('CROSS'), '误判表现为 CROSS');
+assert.equal(report.ok, true, '其他会话的 worktree 有改动也不影响本批: ' + report.report);
+assert.ok(report.report.includes('[EXPECT]') && report.report.includes('1-a'), '本批预期 worktree 仍被核验');
+assert.ok(!report.report.includes('CROSS'), '其他会话的 worktree 不算越界');
+assert.ok(!report.report.includes('2-b'), '核验报告不包含其他会话的 worktree');
 
-// 传数组：两个都算预期，边界干净
+// 传数组：本批两个预期 worktree 都纳入核验
 report = await verify.execute({ mode: 'check', root, baseline, worktrees: [wtA, wtB] }, shellExec);
-assert.equal(report.ok, true, '多 worktree 核验不再误判: ' + report.report);
+assert.equal(report.ok, true, '多 worktree 核验通过: ' + report.report);
 assert.ok(!report.report.includes('CROSS'), '没有越界项');
 assert.equal((report.report.match(/\[EXPECT\]/g) ?? []).length, 2, '两个 worktree 都是 EXPECT');
+
+// 相关仓库的主检出仍属于本批边界：改动它必须报 CROSS
+writeFileSync(join(repoDir, 'main-checkout-leak.txt'), 'leak\n');
+report = await verify.execute({ mode: 'check', root, baseline, worktree: wtA }, shellExec);
+assert.equal(report.ok, false, '相关仓库主检出变动仍判越界');
+assert.match(report.report, /\[CROSS\].*GhostNexus/, '越界项指向相关主检出');
+rmSync(join(repoDir, 'main-checkout-leak.txt'));
+
+// 不给预期 worktree 时拒绝退化成全仓扫描
+report = await verify.execute({ mode: 'check', root, baseline }, shellExec);
+assert.equal(report.ok, false, '没有预期 worktree 的 check 必须失败');
+assert.match(report.report, /至少需要一个预期 worktree/, '错误说明为什么不能全仓扫描');
 
 // ---------- issue 体检脚本（离线 inventory 模式） ----------
 const auditScript = fileURLToPath(new URL('../dsh-market/ghost-home-repo/skills/home-repo-issue-audit/scripts/audit-issues.mjs', import.meta.url));
@@ -635,11 +649,15 @@ assert.equal(accountCalls.filter(({ args }) => args[2] === '404' && args.include
     env: { ...process.env, GH_TOKEN: "unrelated", GH_CONFIG_DIR: "/invalid", GIT_TERMINAL_PROMPT: "0" },
   });
   assert.ok(credentials.split("\n").includes("username=FixtureAccount"), "Git resolved the expected fixture account");
-  assert.equal((await identityVerify.execute({ mode: "check", baseline: identitySnapshot.baseline }, identityExec)).ok, true);
+  const noExpected = await identityVerify.execute({ mode: "check", baseline: identitySnapshot.baseline }, identityExec);
+  assert.equal(noExpected.ok, false, "没有预期工作树时不能退化成全仓核验");
+  assert.match(noExpected.report, /至少需要一个预期 worktree/);
 
   const identityCheck = (args, cwd = identityHome) => identityVerify.execute(args, { agent: { session: { header: { cwd } } } });
   const existingWorktree = join(identityHome, "worktrees", "identity-check");
   identityGit(identityRepo, "worktree", "add", "-b", "fixture/worktree", existingWorktree);
+  const scopedCheck = await identityVerify.execute({ mode: "check", baseline: identitySnapshot.baseline, worktree: existingWorktree }, identityExec);
+  assert.equal(scopedCheck.ok, true, scopedCheck.report);
   for (const role of ["AUTHOR", "COMMITTER"]) {
     assert.match(identityGit(existingWorktree, "var", `GIT_${role}_IDENT`), /^Fixture Name <fixture@example.test> /);
   }
@@ -675,7 +693,7 @@ assert.equal(accountCalls.filter(({ args }) => args[2] === '404' && args.include
   }
   const readonlyBaseline = await identityCheck({ mode: "snapshot" });
   assert.equal(readonlyBaseline.ok, true, readonlyBaseline.report);
-  const readonly = await identityCheck({ mode: "check", repos: ["Unlisted"], baseline: readonlyBaseline.baseline });
+  const readonly = await identityCheck({ mode: "check", worktree: unlisted, baseline: readonlyBaseline.baseline });
   assert.equal(readonly.ok, true, readonly.report);
   assert.deepEqual(inspectConfig(unlisted), unlistedConfig);
 
@@ -728,6 +746,44 @@ assert.equal(accountCalls.filter(({ args }) => args[2] === '404' && args.include
     assert.deepEqual(readFileSync(bundledHelper), readFileSync(new URL(`../${market}/${helperSource}`, import.meta.url)));
   }
 
+}
+
+// ---------- work_verify：按 repos 限定快照，只核验本批相关主检出 ----------
+{
+  const scopeHome = join(root, "verify-scope-home");
+  mkdirSync(scopeHome, { recursive: true });
+  const aRepo = makeRepo("verify-scope-home/RepoA");
+  const bRepo = makeRepo("verify-scope-home/RepoB");
+  const wtA2 = join(scopeHome, "worktrees", "RepoA", "1-a");
+  const wtB2 = join(scopeHome, "worktrees", "RepoB", "2-b");
+  mkdirSync(join(scopeHome, "worktrees", "RepoA"), { recursive: true });
+  mkdirSync(join(scopeHome, "worktrees", "RepoB"), { recursive: true });
+  execFileSync("git", ["-C", aRepo, "worktree", "add", "-q", wtA2, "-b", "issue/1-a"]);
+  execFileSync("git", ["-C", bRepo, "worktree", "add", "-q", wtB2, "-b", "issue/2-b"]);
+  writeFileSync(join(wtB2, "parallel-before.txt"), "other session work\n");
+  const verifyScoped = workVerifyTool();
+  const scopedExec = { agent: { session: { header: { cwd: scopeHome } } } };
+  const snap = await verifyScoped.execute({ mode: "snapshot", root: scopeHome, repos: ["RepoA"] }, scopedExec);
+  assert.equal(snap.ok, true, snap.report);
+  assert.match(snap.report, /主检出数: 1/, "快照只记录 repos 指定的仓库主检出");
+
+  writeFileSync(join(wtA2, "a.txt"), "A\n");
+  writeFileSync(join(bRepo, "main-b.txt"), "unrelated\n");
+  writeFileSync(join(wtB2, "b.txt"), "B\n");
+  let scopedCheck = await verifyScoped.execute({ mode: "check", root: scopeHome, baseline: snap.baseline, worktree: wtA2 }, scopedExec);
+  assert.equal(scopedCheck.ok, true, "其他仓库主检出和其他会话工作树不影响本批: " + scopedCheck.report);
+  assert.match(scopedCheck.report, /\[EXPECT\].*1-a/);
+  assert.ok(!scopedCheck.report.includes("RepoB"), "不在快照范围的仓库和工作树不被核验");
+  assert.ok(!scopedCheck.report.includes("CROSS"));
+
+  writeFileSync(join(aRepo, "leak.txt"), "leak\n");
+  scopedCheck = await verifyScoped.execute({ mode: "check", root: scopeHome, baseline: snap.baseline, worktree: wtA2 }, scopedExec);
+  assert.equal(scopedCheck.ok, false, "本批预期工作树所属仓库的主检出变动仍判越界");
+  assert.match(scopedCheck.report, /\[CROSS\].*RepoA/);
+
+  scopedCheck = await verifyScoped.execute({ mode: "check", root: scopeHome, baseline: snap.baseline, worktree: wtB2 }, scopedExec);
+  assert.equal(scopedCheck.ok, false, "快照未覆盖的仓库主检出不能静默跳过");
+  assert.match(scopedCheck.report, /基线未包含相关仓库主检出/);
 }
 
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');

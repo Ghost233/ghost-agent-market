@@ -135,13 +135,13 @@ const PR_DELIVERY_PROMPT = [
 function workVerifyTool(ctx = {}) {
   return {
     name: 'work_verify',
-    description: '核对跨仓库改动边界。每波由根负责人做一次 snapshot，check 必须传回同批 baseline，报告 HEAD 或工作区状态、文件内容变化，并把不在预期范围内的判为越界。派单前用 mode=snapshot 记基线，派单后跑 check 验收；一波并行多个子代理时用 worktrees 数组一次传全部预期 worktree，否则同批其他 worktree 的改动会被误判越界。',
+    description: '核对本批改动边界。每波由根负责人做一次 snapshot，check 必须传回同批 baseline，并只核验本批预期 worktree 及其所属仓库的主检出：只读工作区状态、当前检出 HEAD 和文件内容变化，不扫描其他会话或其他分支。派单前用 mode=snapshot 记基线，派单后跑 check 验收；一波并行多个子代理时用 worktrees 数组一次传本批全部预期 worktree。',
     parameters: {
       type: 'object',
       properties: {
         root: { type: 'string', description: 'home repo 绝对路径；省略时用当前会话工作目录' },
         mode: { type: 'string', enum: ['check', 'snapshot'], description: '默认 check；snapshot 记录新基线' },
-        repos: { type: 'array', items: { type: 'string' }, description: '仅 snapshot 使用。本波目标子仓库目录名，从 Home Repo 根发起时在记录基线前初始化本地 Git 账号' },
+        repos: { type: 'array', items: { type: 'string' }, description: '仅 snapshot 使用。本波目标子仓库目录名：限定基线只记录这些仓库的主检出，并在从 Home Repo 根发起时初始化本地 Git 账号；省略时记录所有仓库主检出，仍不扫描关联工作树' },
         repo: { type: 'string', description: '仓库目录名，如 ghost-agent-market' },
         issue: { type: 'string', description: 'issue 号' },
         slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
@@ -184,6 +184,9 @@ function workVerifyTool(ctx = {}) {
       if (expected.length === 0 && args.repo && args.issue) {
         expected.push(`${root}/worktrees/${args.repo}/${args.issue}${args.slug ? `-${args.slug}` : ''}`);
       }
+      if (mode === 'check' && expected.length === 0) {
+        return { ok: false, exitCode: 2, report: 'ERROR: check 至少需要一个预期 worktree（worktrees/worktree 或 repo+issue），不扫描全部工作树' };
+      }
       if (mode === 'check') for (const path of expected) argv.push('--expect', path);
       try {
         let env = SCRIPT_ENV;
@@ -205,9 +208,10 @@ function workVerifyTool(ctx = {}) {
             } catch {
               return { ok: false, exitCode: 2, report: 'ERROR: 无法解析 Home Repo 的 Station 账号环境' };
             }
-            for (const repo of args.repos) argv.push(`--repo=${repo}`);
+            argv.push('--init-identity');
           }
         }
+        if (mode === 'snapshot') for (const repo of args.repos ?? []) argv.push(`--repo=${repo}`);
         const { stdout, stderr, code } = await execFileAsync(process.execPath, argv, {
           cwd: root, env, timeout: 185000, grace: 3000, signal: exec?.signal, accepted: [0, 1, 2],
         });

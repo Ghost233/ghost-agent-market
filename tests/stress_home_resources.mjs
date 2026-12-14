@@ -21,7 +21,7 @@ try {
   git('-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'init', '--allow-empty');
   const { baseline } = await run({ mode: 'snapshot' });
   for (let n = 1; n <= 50; n++) {
-    await run({ mode: 'check', baseline });
+    await run({ mode: 'check', baseline, worktree: repo });
     if (n % 10 === 0) {
       global.gc?.();
       console.log(n, process.memoryUsage().heapUsed, process.getActiveResourcesInfo());
@@ -34,11 +34,12 @@ try {
     trees.push(path);
   }
   const large = await run({ mode: 'snapshot' });
-  assert.match(large.report, /工作区数: 301/);
+  assert.match(large.report, /主检出数: 1/);
+  assert.doesNotMatch(large.report, /工作区数/);
   writeFileSync(join(trees[299], 'changed'), '1');
   const result = await run({ mode: 'check', baseline: large.baseline, worktree: trees[299] });
   assert.match(result.report, /EXPECT/);
-  console.log('PASS 50 checks + 301 workspaces', result.report);
+  console.log('PASS 50 checks + scoped snapshot ignores 300 unrelated worktrees', result.report);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

@@ -121,6 +121,8 @@ work_assign({ repo, issue, slug, instructions })   // 每个任务一次；name 
 work_verify({ mode: "check", baseline, root: "<home>", worktrees: [<本波全部 worktree>] })
 ```
 
+`check` 只核验本波列出的预期 worktree 及其所属仓库的主检出，其他会话的工作树和分支不在范围。数组仍须列全本波自己的全部 worktree，漏掉的不会被核验。
+
 ## 第 4 步：裁决
 
 | 结果 | 动作 |
