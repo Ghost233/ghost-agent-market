@@ -56,7 +56,7 @@ else
 2. 拆任务到各仓库，创建仓库 issue（引用总 issue）
 3. 根负责人每波用 work_verify snapshot，传入 repos（本波目标子仓库目录名），获取并保存 baseline。
 4. 用 work_assign 派单，执行层回报改动和作业回收结果。
-5. 全部回报后用原 baseline 和本波全部 worktrees 执行一次 check；核验失败时暂停合并与清理。
+5. 全部回报后用原 baseline 和本波全部 worktrees 执行一次 check（只核验这些 worktree 及其所属仓库主检出，不扫描其他会话的工作树或分支）；核验失败时暂停合并与清理。
 
 ## 子代理 Prompt 模板
 

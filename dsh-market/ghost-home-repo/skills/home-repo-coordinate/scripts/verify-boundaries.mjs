@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, readlink, realpath, link, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { cliSignal, run } from './managed-process.mjs';
@@ -22,7 +22,6 @@ const missing = (error) => {
 };
 
 async function workspaces(root) {
-  const dirs = new Set();
   const repos = [];
   if (await lstat(join(root, '.git')).catch(missing)) repos.push(root);
   for (const entry of await readdir(root, { withFileTypes: true })) {
@@ -32,8 +31,12 @@ async function workspaces(root) {
     if (!(await lstat(join(dir, '.git')).catch((e) => (e.code === 'ENOTDIR' ? null : missing(e))))) continue;
     repos.push(dir);
   }
+  const mains = new Set();
+  const all = new Set();
   for (const dir of repos) {
-    dirs.add(await realpath(dir));
+    const main = await realpath(dir);
+    mains.add(main);
+    all.add(main);
     const { stdout } = await git(dir, ['worktree', 'list', '--porcelain', '-z']).catch((e) => {
       throw new Error(`${dir}: ${e.message}`);
     });
@@ -43,10 +46,17 @@ async function workspaces(root) {
       if (!field.startsWith('worktree ')) continue;
       const path = await realpath(field.slice(9));
       await lstat(join(path, '.git'));
-      dirs.add(path);
+      all.add(path);
     }
   }
-  return [...dirs].sort();
+  return { mains: [...mains].sort(), all: [...all].sort() };
+}
+
+async function mainCheckoutOf(dir) {
+  const { stdout } = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const common = await realpath(stdout.trim());
+  if (basename(common) !== '.git') return null;
+  return realpath(dirname(common));
 }
 
 async function fingerprint(dir, root, managed) {
@@ -123,13 +133,14 @@ async function main() {
       baseline: { type: 'string' },
       expect: { type: 'string', multiple: true },
       repo: { type: 'string', multiple: true },
+      'init-identity': { type: 'boolean' },
       all: { type: 'boolean' },
     },
   });
   if (!['snapshot', 'check'].includes(mode)) throw new Error('use snapshot or check');
   const root = await realpath(opts.root || process.cwd());
   const ctx = join(root, 'worktrees', '_ctx');
-  const initialize = mode === 'snapshot' && opts.repo?.length;
+  const initialize = mode === 'snapshot' && opts['init-identity'] && opts.repo?.length;
   if (initialize) {
     for (const path of [join(root, 'worktrees'), ctx]) {
       const info = await lstat(path).catch(missing);
@@ -137,9 +148,15 @@ async function main() {
     }
   }
   const expected = new Set(await Promise.all((opts.expect ?? []).map((p) => realpath(p))));
+  if (mode === 'check' && !expected.size)
+    throw new Error('check 至少需要一个预期 worktree（worktrees/worktree 或 repo+issue），不扫描全部工作树');
   if (mode === 'check' && !opts.baseline) throw new Error('check requires --baseline from snapshot');
   await mkdir(ctx, { recursive: true });
-  const lock = join(ctx, 'verify.lock');
+  // 锁按 Home Repo + 会话隔离，避免并行会话的无关核验互相阻塞；无会话 ID 的手工调用沿用旧锁。
+  const lockKey = opts.session
+    ? `verify-${createHash('sha256').update(opts.session).digest('hex').slice(0, 16)}.lock`
+    : 'verify.lock';
+  const lock = join(ctx, lockKey);
   await writeFile(lock, String(process.pid), { flag: 'wx', mode: 0o600 }).catch((e) => {
     if (e.code === 'EEXIST') throw new Error(`busy: ${lock}, verify owner before removing stale lock`);
     throw e;
@@ -183,10 +200,50 @@ async function main() {
         if (result.code !== 0) throw new Error(result.stderr.trim() || '本地 Git 账号初始化失败');
       }
     }
-    const dirs = await workspaces(root);
-    if (!dirs.length) throw new Error('no workspaces');
-    const managed = new Set(dirs);
+    const { mains, all } = await workspaces(root);
+    if (!all.length) throw new Error('no workspaces');
+    const managed = new Set(all);
+    const mainSet = new Set(mains);
     for (const dir of expected) if (!managed.has(dir)) throw new Error(`unmanaged workspace: ${dir}`);
+
+    let targets;
+    let relatedMains = new Set();
+    if (mode === 'snapshot') {
+      if (opts.repo?.length) {
+        targets = [];
+        for (const name of new Set(opts.repo)) {
+          if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\'))
+            throw new Error(`invalid repo name: ${name}`);
+          const dir = await realpath(join(root, name)).catch(() => {
+            throw new Error(`unknown repo: ${name}`);
+          });
+          if (!mainSet.has(dir)) throw new Error(`not a main checkout under root: ${name}`);
+          targets.push(dir);
+          relatedMains.add(dir);
+        }
+      } else {
+        // 手工调用未给 repos 时只记录主检出，仍不扫描任何关联工作树。
+        targets = mains;
+        relatedMains = new Set(mains);
+      }
+      targets.sort();
+    } else {
+      for (const dir of expected) {
+        if (mainSet.has(dir)) {
+          relatedMains.add(dir);
+          continue;
+        }
+        const main = await mainCheckoutOf(dir);
+        if (!main || !mainSet.has(main))
+          throw new Error(`cannot resolve main checkout for expected worktree: ${dir}`);
+        relatedMains.add(main);
+      }
+      for (const main of relatedMains) {
+        if (!previous.has(main)) throw new Error(`基线未包含相关仓库主检出: ${main}`);
+      }
+      targets = [...new Set([...expected, ...relatedMains])].sort();
+    }
+
     const rows = [],
       report = [];
     let next = 0,
@@ -195,37 +252,39 @@ async function main() {
       total = 0,
       omitted = 0;
     async function worker() {
-      while (!failure && next < dirs.length) {
-        const dir = dirs[next++];
+      while (!failure && next < targets.length) {
+        const dir = targets[next++];
         try {
           const { digest, count, sample } = await fingerprint(dir, root, managed);
           rows.push([dir, digest]);
           total += count;
-          if (mode === 'check' && previous.get(dir) !== digest) {
-            const ok = expected.has(dir);
-            if (!ok) cross++;
-            if (report.length < 100 || (!ok && cross === 1))
-              report.push(
-                `[${ok ? 'EXPECT' : 'CROSS'}] ${JSON.stringify(dir)} 状态或 HEAD 变化，当前 ${count} 项 ${sample.join(' ')}`,
-              );
-            else omitted++;
+          if (mode === 'check') {
+            const recorded = previous.has(dir);
+            if (!recorded || previous.get(dir) !== digest) {
+              const ok = expected.has(dir);
+              if (!ok) cross++;
+              if (report.length < 100 || (!ok && cross === 1)) {
+                const reason = recorded ? '状态或 HEAD 变化' : '按预期工作树纳入（基线无记录）';
+                report.push(
+                  `[${ok ? 'EXPECT' : 'CROSS'}] ${JSON.stringify(dir)} ${reason}，当前 ${count} 项 ${sample.join(' ')}`,
+                );
+              } else omitted++;
+            }
           }
-          previous.delete(dir);
         } catch (e) {
           failure ??= new Error(`${dir}: ${e.message}`);
         }
       }
     }
-    await Promise.all(Array.from({ length: Math.min(3, dirs.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(3, targets.length) }, worker));
     if (failure) throw failure;
     signal.throwIfAborted();
-    if (previous.size) throw new Error(`missing workspace: ${previous.keys().next().value}`);
     if (mode === 'snapshot') {
       for (const name of await readdir(ctx)) {
         if (!/^baseline-[a-f0-9-]{36}\.json$/.test(name)) continue;
         const old = join(ctx, name);
         const info = await lstat(old);
-        if (info.isFile() && now - info.mtimeMs > ttl) await rm(old);
+        if (info.isFile() && now - info.mtimeMs > ttl) await rm(old, { force: true });
       }
       const body = JSON.stringify({ root, session: opts.session, time: now, rows });
       if (Buffer.byteLength(body) > 16 << 20) throw new Error('oversized baseline');
@@ -236,10 +295,17 @@ async function main() {
       } finally {
         await rm(temp, { force: true });
       }
-      console.log(`基线已记录: ${file}\n工作区数: ${rows.length} 条目数: ${total}`);
+      console.log(`基线已记录: ${file}\n主检出数: ${rows.length} 条目数: ${total}`);
     } else {
       console.log(
-        `基线: ${file}\n${report.join('\n')}\n越界 ${cross}，省略 ${omitted} 个工作区，已核验 ${dirs.length}`,
+        [
+          `基线: ${file}`,
+          report.join('\n'),
+          `核验范围: 预期工作树 ${expected.size}，相关主检出 ${relatedMains.size}`,
+          `越界 ${cross}，省略 ${omitted} 个变化项，已核验 ${targets.length} 个目录`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
       );
       if (cross) process.exitCode = 1;
     }

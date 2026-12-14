@@ -46,7 +46,9 @@ runtime context：
 work_verify({ mode: "snapshot", root: "<home repo 绝对路径>", repos: ["<本波子仓库目录名>"] })
 ```
 
-在 Home Repo 根会话发起，`repos` 列出本波所有目标子仓库目录名。同一仓库的多项任务只列一次。根仓库已配置 `.ghswitch` 时，工具先验证 Station 账号并补齐目标仓库的本地 Git 身份，遇到冲突先处理再派单。根负责人在每波派单前只运行一次，确认 `ok` 并保存返回的 `baseline`。同一根目录同时只运行一次扫描。每份基线有效 24 小时，过期时保留原始证据并人工复核该波，不能用事后快照证明先前的改动。
+在 Home Repo 根会话发起，`repos` 列出本波所有目标子仓库目录名。同一仓库的多项任务只列一次。根仓库已配置 `.ghswitch` 时，工具先验证 Station 账号并补齐目标仓库的本地 Git 身份，遇到冲突先处理再派单。根负责人在每波派单前只运行一次，确认 `ok` 并保存返回的 `baseline`。每份基线有效 24 小时，过期时保留原始证据并人工复核该波，不能用事后快照证明先前的改动。
+
+`snapshot` 只为 `repos` 中列出的仓库主检出记录基线，不扫描任何关联 worktree，也不扫描其他仓库的 worktree 或分支；省略 `repos` 时只记录所有仓库主检出，同样不扫描关联 worktree。同一根目录的扫描锁按会话隔离，不同会话可以并行核验，同一会话同时只运行一次。
 
 ### 2. 派单
 
@@ -92,11 +94,11 @@ work_verify({ mode: "check", baseline, root: "<home>", worktree: "<该 issue 的
 work_verify({ mode: "check", baseline, root: "<home>", worktrees: ["<wt1>", "<wt2>", "<wt3>"] })
 ```
 
-只传一个时，同批其他 worktree 的正常改动会被判成 `CROSS`——那是工具的视野问题，不是越界。
+核验范围只包含本次显式传入的预期 worktree 及其所属仓库的主检出：只看这些工作树当前检出的分支/HEAD、工作区状态和变动文件内容。其他会话的工作树、其他分支和其他仓库的主检出都不在本批范围，不会被判成 `CROSS`。因此只传一个时不会误判同批其他工作树；但漏传的本批工作树也不会被核验，仍须一次性列全本波自己的全部预期 worktree。
 
 对照本波基线核验 HEAD、Git 状态和变动文件内容。退出码 0 表示覆盖范围内通过，1 表示 CROSS，其他错误、超时、取消、缺少基线或残留进程表示未核验。遇到未核验先停止相关派单、合并与清理，查明具体目录和原因，确认旧任务已回收后再用原基线复核。
 
-- 出现 `CROSS` → 子代理写到了别的仓库。**先停下**，看 diff 决定保留还是回退，不要直接收尾。
+- 出现 `CROSS` → 本批相关仓库的主检出（本应只读）出现了基线外变化。**先停下**，看 diff 决定保留还是回退，不要直接收尾。
 - 全是 `EXPECT` → 边界干净。
 
 ### 5. 裁决
@@ -171,4 +173,6 @@ bash scripts/verify-boundaries.sh check --root <home> --baseline <baseline> --ex
 **work_assign 报「没有 issue」或被 404**：多半是把 Home Repo 的总 issue 号当成子仓库的了。
 报错里会指出这个号属于 Home Repo 并给出 `work_issue` 的调用形状，按提示先建仓库 issue。
 
-**work_verify 报一堆 `CROSS` 但都是同批的 worktree**：并行派单时漏传了 `worktrees` 数组。
+**work_verify 没有核验本批某个 worktree**：`check` 只核验显式传入的预期 worktree；把本波全部 worktree 放进 `worktrees` 数组。其他会话的工作树不需要也不应传入。
+
+**work_verify 报「基线未包含相关仓库主检出」**：`snapshot` 的 `repos` 漏了该仓库。未派单时重新做快照；已派单后保留证据并人工复核，不能用事后快照证明先前改动。
