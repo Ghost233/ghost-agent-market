@@ -13,7 +13,7 @@ try {
     [
       '#!/bin/sh',
       'case "$3" in',
-      '  config|remote) echo https://github.com/example/repo.git;;',
+      '  config|remote) if [ "$FAIL_GIT" = 1 ]; then exit 128; fi; echo https://github.com/example/repo.git;;',
       '  rev-parse) echo fake;;',
       '  *) exit 128;;',
       'esac',
@@ -25,7 +25,9 @@ try {
   const args = ['--root', root, '--issues', 'repo#5', '--json'];
   const cli = (file, ...options) =>
     spawnSync(process.execPath, [join(skills, file), ...options], { encoding: 'utf8', env, timeout: 5000 });
+  env.FAIL_GIT = '1';
   const failed = cli('home-repo-wrap-up/scripts/wrap-up.mjs', ...args);
+  delete env.FAIL_GIT;
   assert.match(failed.stderr, /git 128/);
   assert.notEqual(failed.status, 0);
   const report = join(root, 'report.json');

@@ -1,7 +1,7 @@
 // dsh-ghost-home-repo 子仓库 skill 发现 Provider 冒烟测试。
 // 由 .github/workflows/release-dsh-home-repo.yml 在 validate 阶段执行。
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { realpathSync, mkdtempSync, mkdirSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -79,11 +79,21 @@ const cleanupSkill = await provider.get(list.find(c => c.name === 'home-repo-cle
 assert.deepEqual(cleanupSkill.invocation, { modelInvocable: true, userInvocable: true });
 const gateChecker = join(cleanupSkill.resourceBase.path, 'scripts/check-gates.mjs');
 const gateReport = join(root, 'cleanup-gates.json');
-const cleanReport = { checkedAt: Date.now(), root, tasks: [{ repo: 'GhostNexus', issue: 1 }], gates: { 1: [{ sev: 'OK' }], 2: [{ sev: 'OK' }], 3: [], 4: [{ sev: 'OK' }], 5: [{ sev: 'OK' }] } };
+process.env.DSH_SESSION_ID = 'fixture-session';
+const planFile = join(root, 'wrap-plan.json');
+function scopedPlan(home, repo, issue, path, branch, base = 'main', pr) {
+  const head = execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  writeFileSync(planFile, JSON.stringify({ sessionId: process.env.DSH_SESSION_ID, tasks: [{ repo, issue, path, branch, head, base, pr }] }));
+  return ['--plan', planFile];
+}
+const cleanReport = { checkedAt: Date.now(), root: realpathSync(root), sessionId: process.env.DSH_SESSION_ID, tasks: [{ repo: 'GhostNexus', issue: 1, branch: 'task', path: join(root,'task'), head: 'a'.repeat(40), base: 'main' }], gates: { 1: [{ sev: 'OK' }], 2: [{ sev: 'OK' }], 3: [{ sev: 'OK' }], 4: [{ sev: 'OK' }], 5: [{ sev: 'OK' }] } };
+writeFileSync(planFile, JSON.stringify(cleanReport));
 function checkCleanupGates(report) {
   writeFileSync(gateReport, JSON.stringify(report));
-  return spawnSync(process.execPath, [gateChecker, gateReport], { encoding: 'utf8' });
+  return spawnSync(process.execPath, [gateChecker, gateReport, report.root ?? root, planFile], { encoding: 'utf8' });
 }
+assert.equal(checkCleanupGates({...cleanReport, sessionId:'other'}).status, 2);
+assert.equal(checkCleanupGates({...cleanReport, tasks:[{...cleanReport.tasks[0], branch:'other'}]}).status, 2);
 assert.equal(checkCleanupGates(cleanReport).status, 0, '五道闸门全通过才允许进入清理');
 for (const sev of ['WARN', 'FAIL']) {
   const report = structuredClone(cleanReport);
@@ -116,14 +126,21 @@ fixtureGit("update-ref", "refs/remotes/origin/main", "HEAD");
 fixtureGit("update-ref", "refs/remotes/origin/issue/101-example", "HEAD");
 const wrapWorktree = join(wrapHome, "fixture-worktree");
 fixtureGit("worktree", "add", "-q", "-b", "issue/101-example", wrapWorktree);
+const sibling101 = join(wrapHome, 'sibling');
+fixtureGit('worktree', 'add', '-q', '-b', 'issue/101-other', sibling101);
+writeFileSync(join(sibling101,'dirty'), 'outside');
+writeFileSync(join(wrapRepo,'dirty'), 'outside');
 const wrapGhCalls = join(wrapHome, "gh-calls.jsonl");
 const wrapProfile = join(wrapHome, "SessionAccount");
 writeFileSync(join(wrapBin, "gh"), ["#!/usr/bin/env node",
   "require('node:fs').appendFileSync(process.env.WRAP_TEST_GH_CALLS, JSON.stringify({ args: process.argv.slice(2), profile: process.env.GH_CONFIG_DIR }) + '\\n');",
-  "console.log(JSON.stringify({state: process.env.WRAP_TEST_ISSUE, title: 'fixture'}));", ""].join("\n"), { mode: 0o700 });
+  "if (process.argv[2] === 'pr') {",
+  "  const number = Number(process.argv[4]);",
+  "  console.log(JSON.stringify({number, state: 'MERGED', headRefName: number === 285 ? 'issue/101-example' : 'integration', baseRefName: number === 285 ? 'release' : 'test', headRefOid: process.env.FIXTURE_HEAD}));",
+  "} else console.log(JSON.stringify({number: 101, state: process.env.WRAP_TEST_ISSUE, title: 'fixture'}));", ""].join("\n"), { mode: 0o700 });
 const cleanupWrapScript = join(wrapSkill.resourceBase.path, "scripts/wrap-up.mjs");
 for (const [issueState, expectedGate] of [["OPEN", 1], ["CLOSED", 0]]) {
-  const result = spawnSync(process.execPath, [cleanupWrapScript, "--root", wrapHome, "--issues", "FixtureRepo#101", "--json"], {
+  const result = spawnSync(process.execPath, [cleanupWrapScript, "--root", wrapHome, ...scopedPlan(wrapHome, 'FixtureRepo', 101, wrapWorktree, 'issue/101-example'), "--json"], {
     encoding: "utf8", env: {
       ...process.env, PATH: `${wrapBin}:${process.env.PATH}`, GH_CONFIG_DIR: wrapProfile,
       WRAP_TEST_ISSUE: issueState, WRAP_TEST_GH_CALLS: wrapGhCalls,
@@ -138,6 +155,36 @@ for (const call of wrapCalls) {
   assert.deepEqual(call.args.slice(0, 2), ["issue", "view"]);
   assert.equal(call.profile, wrapProfile, "收尾查询沿用 Bash 注入的账号");
 }
+// 同一工单的两个交付目标，未列出的同号工作树和主检出都带有改动。
+const fixtureHead = execFileSync('git', ['-C', wrapWorktree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+fixtureGit('update-ref', 'refs/remotes/origin/release', fixtureHead);
+fixtureGit('update-ref', 'refs/remotes/origin/test', fixtureHead);
+const deliveries = [
+  { repo: 'FixtureRepo', issue: 101, path: wrapWorktree, branch: 'issue/101-example', head: fixtureHead, base: 'release', pr: 285 },
+  { repo: 'FixtureRepo', issue: 101, branch: 'integration', head: fixtureHead, base: 'test', pr: 268 },
+];
+const savePlan = (tasks, sessionId = process.env.DSH_SESSION_ID) => writeFileSync(planFile, JSON.stringify({sessionId, tasks}));
+const verifyScope = (...args) => spawnSync(process.execPath, [cleanupWrapScript, '--root', wrapHome, '--json', ...args], {
+  encoding: 'utf8', env: {...process.env, FIXTURE_HEAD: fixtureHead, PATH: `${wrapBin}:${process.env.PATH}`, WRAP_TEST_GH_CALLS: wrapGhCalls, WRAP_TEST_ISSUE: 'CLOSED'},
+});
+savePlan(deliveries, 'foreign');
+assert.equal(verifyScope('--plan', planFile).status, 2);
+const legacy = verifyScope('--issues', 'FixtureRepo#101', '--fetch');
+assert.equal(legacy.status, 0, legacy.stderr);
+assert.equal(JSON.parse(legacy.stdout).gates[5][0].sev, 'WARN');
+assert.doesNotMatch(legacy.stdout, /101-other|101-example/);
+savePlan(deliveries);
+const mixed = verifyScope('--plan', planFile);
+assert.equal(mixed.status, 0, mixed.stderr);
+assert.equal(checkCleanupGates(JSON.parse(mixed.stdout)).status, 0);
+assert.deepEqual(readFileSync(wrapGhCalls, 'utf8').trim().split('\n').slice(2).map(line => JSON.parse(line).args.slice(0,3)), [
+  ['issue','view','101'], ['issue','view','101'], ['pr','view','285'], ['pr','view','268'],
+]);
+savePlan([{...deliveries[0], base:'test'}]);
+assert.equal(verifyScope('--plan', planFile).status, 2);
+savePlan([{...deliveries[0], head:'0'.repeat(40)}]);
+assert.equal(verifyScope('--plan', planFile).status, 2);
+
 const reviewTemplates = join(reviewSkill.resourceBase.path, 'templates');
 assert.deepEqual(readFileSync(join(reviewTemplates, 'managed-process.mjs')),readFileSync(new URL('../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/managed-process.mjs', import.meta.url)), '独立审查图技能的进程执行器应与协调插件同源');
 const reviewIndex = readFileSync(join(reviewTemplates, 'index.html'), 'utf8');
@@ -480,7 +527,7 @@ const otherRepo = makeRepo('scoped-home/RepoOutOfScope');
 const gitOther = (...a) => execFileSync('git', ['-C', otherRepo, ...a], { encoding: 'utf8' }).trim();
 gitOther('worktree', 'add', '-q', join(root, 'other-wt'), '-b', 'issue/99-other');
 writeFileSync(join(root, 'other-wt', 'junk.txt'), 'junk\n');
-const scopedWrap = runWrap(scopedHome, ['--issues', 'RepoInScope#11']);
+const scopedWrap = runWrap(scopedHome, scopedPlan(scopedHome, 'RepoInScope', 11, scopedWt, 'issue/11-in-scope'));
 assert.equal(scopedWrap.code, 0, '本批任务全绿时退出码为 0: ' + scopedWrap.stdout);
 assert.ok(scopedWrap.stdout.includes('暂不可归档'), '缺少远端工单状态时不能宣称全绿');
 assert.ok(!scopedWrap.stdout.includes('RepoOutOfScope'), '清单外的仓库不进结论（不做全库体检）');
@@ -497,7 +544,7 @@ writeFileSync(join(dirtyWt, 'work.txt'), 'y\n');
 execFileSync('git', ['-C', dirtyWt, 'add', '-A']);
 execFileSync('git', ['-C', dirtyWt, 'commit', '-qm', 'work']);
 writeFileSync(join(dirtyWt, 'uncommitted.txt'), 'z\n');
-const dirtyWrap = runWrap(dirtyHome, ['--issues', 'RepoDirty#7']);
+const dirtyWrap = runWrap(dirtyHome, scopedPlan(dirtyHome, 'RepoDirty', 7, dirtyWt, 'issue/7-thing'));
 assert.equal(dirtyWrap.code, 1, '有未提交/未合并时退出码为 1');
 assert.ok(dirtyWrap.stdout.includes('本地未提交改动  [FAIL]'), '未提交闸门 FAIL');
 assert.ok(dirtyWrap.stdout.includes('PR 合并状态  [FAIL]'), '未合并闸门 FAIL');
@@ -517,7 +564,7 @@ const doneSha = execFileSync('git', ['-C', mergedWt, 'rev-parse', 'HEAD'], { enc
 gitMerged('update-ref', 'refs/remotes/origin/issue/8-done', doneSha);
 gitMerged('merge', '-q', '--ff-only', 'issue/8-done');
 gitMerged('update-ref', 'refs/remotes/origin/main', 'HEAD');
-const mergedWrap = runWrap(mergedHome, ['--issues', 'RepoMerged#8']);
+const mergedWrap = runWrap(mergedHome, scopedPlan(mergedHome, 'RepoMerged', 8, mergedWt, 'issue/8-done'));
 assert.ok(!mergedWrap.stdout.includes('分支未并入 origin/main'), '已合并分支不再报未合并: ' + mergedWrap.stdout);
 assert.ok(mergedWrap.stdout.includes('已并入 origin/main'), '已合并分支判 OK: ' + mergedWrap.stdout);
 assert.ok(mergedWrap.stdout.includes('会话归档  [WARN]'), '已合并但工单状态未知时暂不可归档: ' + mergedWrap.stdout);

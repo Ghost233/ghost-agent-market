@@ -135,12 +135,12 @@ work_verify({ mode: "check", baseline, root: "<home>", worktrees: [<本波全部
 
 ## 第 5 步：收尾
 
-- 调用 `skill({ name: "home-repo-wrap-up" })`，带入同一批清单、GCM 管理目录的归属证据和各任务的测试证据。下方五道闸门复用本次调用生成的同一份报告。下方命令由收尾 Skill 执行一次，批次入口直接读取报告。
+- 调用 `skill({ name: "home-repo-wrap-up" })`，从当前会话派单回执和交付记录生成该技能规定的 JSON 清单，逐项列出工作树、分支、交付 SHA、实际目标和对应 PR，禁止用工单号推断归属。带入本会话清单、GCM 管理目录的归属证据和各任务的测试证据。下方五道闸门复用本次调用生成的同一份报告。下方命令由收尾 Skill 执行一次，批次入口直接读取报告。
 
 - **先跑收尾检查**，别凭记忆说「做完了」：
 
   ```bash
-  node <skill目录>/../home-repo-wrap-up/scripts/wrap-up.mjs --root <home> --plan <本批清单>
+  node <skill目录>/../home-repo-wrap-up/scripts/wrap-up.mjs --root <home> --plan <会话清单> --fetch --json > <报告路径>
   ```
 
   五道闸门（需求完成 / PR 合并 / 未提交 / issue 关闭 / 会话归档）有 FAIL 就先把 FAIL 处理掉，

@@ -1,18 +1,23 @@
 #!/usr/bin/env node
 // 检查当前批次 wrap-up JSON 是否满足自动清理条件。
-import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { realpathSync, readFileSync } from 'node:fs';
 
-const path = process.argv[2];
-if (!path || process.argv.length !== 3) {
-  console.error('用法: node check-gates.mjs <wrap-up-report.json>');
+const [path, root, planPath] = process.argv.slice(2);
+if (!path || process.argv.length !== 5) {
+  console.error('用法: node check-gates.mjs <报告> <根目录> <会话清单>');
   process.exit(2);
 }
 
-let report;
+let report, plan;
 try {
+  plan = JSON.parse(readFileSync(planPath, 'utf8'));
   report = JSON.parse(readFileSync(path, 'utf8'));
+  if (!process.env.DSH_SESSION_ID || plan.sessionId !== process.env.DSH_SESSION_ID ||
+      report.sessionId !== plan.sessionId || report.root !== realpathSync(root) || !isDeepStrictEqual(report.tasks, plan.tasks))
+    throw new Error('范围不匹配');
 } catch {
-  console.error('无法读取或解析收尾检查报告。');
+  console.error('报告、仓库根或当前会话清单无效或不匹配。');
   process.exit(2);
 }
 
@@ -22,7 +27,8 @@ const tasksValid =
   report.tasks.length > 0 &&
   report.tasks.every(
     (task) =>
-      typeof task?.repo === 'string' && task.repo.trim() && Number.isSafeInteger(task.issue) && task.issue > 0,
+      typeof task?.repo === 'string' && task.repo.trim() && Number.isSafeInteger(task.issue) && task.issue > 0 &&
+      task.branch && task.base && /^[a-f0-9]{40}$/.test(task.head) && (task.path || task.pr),
   );
 const age = Date.now() - report?.checkedAt;
 const gatesValid =
@@ -35,7 +41,7 @@ const gatesValid =
   gateIds.every(
     (id) =>
       Array.isArray(report.gates?.[id]) &&
-      (id === '3' || report.gates[id].length >= (id === '5' ? 1 : report.tasks.length)) &&
+      report.gates[id].length >= (id === '5' ? 1 : report.tasks.length) &&
       report.gates[id].every((row) => ['OK', 'WARN', 'FAIL'].includes(row?.sev)),
   );
 if (!gatesValid) {

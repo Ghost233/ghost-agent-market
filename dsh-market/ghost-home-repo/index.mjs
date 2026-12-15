@@ -120,6 +120,7 @@ function homeModeText(agent, config) {
     '- 派单前 work_verify({mode:"snapshot", repos:[...本波目标子仓库目录名]})；保存返回的 baseline，一波结束后 work_verify({mode:"check", baseline, worktrees:[...本波全部 worktree]})。',
     '- 核验只由根负责人执行。缺基线、取消、超时或 ERROR 时停止派单和清理，确认回收后再处理。',
     '',
+    '收尾清理只查当前会话派单与交付记录中明确的工单、PR、工作树和分支。按 home-repo-wrap-up 的会话清单逐项核对，禁止按同号扩展范围。',
     '分层模型（本插件事先绑定，子代理不能自选）：',
     tierSummary(config),
   ].join('\n');

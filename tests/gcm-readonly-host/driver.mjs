@@ -217,16 +217,20 @@ export function apply(ctx, config) {
     const sibling = join(directory, "adjacent-worktree")
     git("worktree", "add", "--quiet", "-b", "issue/2-adjacent", sibling, base)
     writeFileSync(join(sibling, "outside-batch.txt"), "keep")
+    const scope = join(directory, "scope.json")
+    const tasksInSession = [{ repo: "fixture", issue: 1, path: project, branch: "issue/1-in-batch", head: topic, base: "main" }]
+    process.env.DSH_SESSION_ID ||= "fixture-session"
+    writeFileSync(scope, JSON.stringify({ sessionId: process.env.DSH_SESSION_ID, tasks: tasksInSession }))
     const gitCheck = spawnSync(process.execPath, [join(wrap.resourceBase.path, "scripts", "wrap-up.mjs"),
-      "--root", directory, "--issues", "fixture#1", "--json"], { encoding: "utf8" })
+      "--root", directory, "--plan", scope, "--json"], { encoding: "utf8" })
     assert.equal(gitCheck.status, 1, gitCheck.stderr)
     const { tasks, gates } = JSON.parse(gitCheck.stdout)
-    assert.deepEqual(tasks, [{ repo: "fixture", issue: 1 }])
+    assert.deepEqual(tasks, tasksInSession)
     assert.ok(gates[2].some(row => row.sev === "FAIL" && row.text.includes("issue/1-in-batch")))
     assert.ok(!gitCheck.stdout.includes("issue/2-adjacent"))
     const gitReport = join(directory, "git-report.json")
     writeFileSync(gitReport, gitCheck.stdout)
-    const gitGate = spawnSync(process.execPath, [join(resourceBase.path, "scripts", "check-gates.mjs"), gitReport], { encoding: "utf8" })
+    const gitGate = spawnSync(process.execPath, [join(resourceBase.path, "scripts", "check-gates.mjs"), gitReport, directory, scope], { encoding: "utf8" })
     assert.equal(gitGate.status, 1)
     const { ready, blockedGates } = JSON.parse(gitGate.stdout)
     assert.equal(ready, false)
