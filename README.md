@@ -109,6 +109,18 @@ Codex marketplace 文件位置：
 codex-market/.agents/plugins/marketplace.json
 ```
 
+## 安装 Antigravity 插件
+
+在仓库根目录用 `agy plugin install` 安装本地插件目录：
+
+```bash
+agy plugin install ./claude-code-market/plugins/mattpocock-skills-zh
+agy plugin install ./claude-code-market/plugins/ghost-agent-skills
+agy plugin install ./antigravity-market/plugins/ghost-home-repo
+```
+
+`ghost-home-repo` 由 `dsh-market/ghost-home-repo/skills` 生成，不含 DSH 宿主工具，涉及这些工具的技能已附 Antigravity 适配对照表。修改源后运行 `node tooling/build-antigravity-home-repo.mjs` 重新生成，`--check` 用于校验。`gcm-wrap-up` 由 `ghost-agent-skills` 提供。
+
 ## 安装 ZCode Marketplace
 
 ZCode 兼容读取 Claude 格式的 marketplace 与插件清单，无需单独维护 ZCode 副本。在 ZCode 客户端打开 **Settings → Plugin Management → Discover**，点击 **`+`** 添加 GitHub 仓库 `Ghost233/ghost-agent-market`，然后在 Discover 列表中安装 `ghost-agent-skills` 与 `mattpocock-skills-zh`。

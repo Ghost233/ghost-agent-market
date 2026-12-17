@@ -68,6 +68,11 @@ zcodePlugin.version = bumpRequested ? bumpBase(zcodePlugin.version) : baseVersio
 zcodePlugin.keywords = skillKeywords(zcodePlugin.keywords);
 writeJson(zcodePluginPath, zcodePlugin);
 
+const antigravityPluginPath = "claude-code-market/plugins/ghost-agent-skills/.antigravity-plugin/plugin.json";
+const antigravityPlugin = readJson(antigravityPluginPath);
+antigravityPlugin.version = bumpRequested ? bumpBase(antigravityPlugin.version) : baseVersion(antigravityPlugin.version);
+writeJson(antigravityPluginPath, antigravityPlugin);
+
 process.stdout.write(
   "ghost-agent-skills configs updated; versions codex=" + codexManifest.version +
   " claude=" + claudePlugin.version + " zcode=" + zcodePlugin.version + "\n"

@@ -11,7 +11,7 @@
       "name": "ghost-agent-skills",
       "source": "./claude-code-market/plugins/ghost-agent-skills",
       "description": "Git commits, merge-conflict resolution, per-project GitHub accounts, main-thread progress reports, issue refinement, spec delivery, container-based development, OrbStack and Docker-compatible container operations, GCM workspace wrap-up, and Chinese technical writing.",
-      "version": "0.7.3",
+      "version": "0.7.4",
       "author": {
         "name": "Ghost233",
         "email": "only.yesc@gmail.com"
@@ -41,7 +41,7 @@
       "name": "mattpocock-skills-zh",
       "source": "./claude-code-market/plugins/mattpocock-skills-zh",
       "description": "Matt Pocock《Skills for Real Engineers》的非官方中文翻译版，包含 27 个稳定 skill。",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "author": {
         "name": "Ghost233",
         "email": "only.yesc@gmail.com"

@@ -1,0 +1,20 @@
+{
+  "name": "ghost-home-repo",
+  "displayName": "Ghost Home Repo",
+  "version": "0.5.4",
+  "description": "Home Repo 跨仓库协作与交付技能包：worktree 隔离、边界核验、issue 体检、PR 审查图、收尾闸门与分支清理。",
+  "author": {
+    "name": "Ghost233",
+    "url": "https://github.com/Ghost233"
+  },
+  "homepage": "https://github.com/Ghost233/ghost-agent-market",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ghost233/ghost-agent-market"
+  },
+  "suggestedPrompts": [
+    "初始化当前目录为 Home Repo",
+    "检查这批跨仓库 issue，并按波次派发",
+    "为当前 PR 候选生成交互式审查图"
+  ]
+}

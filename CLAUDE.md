@@ -55,6 +55,7 @@ git config user.email
 - `codex-market/`：Codex 本地 marketplace/plugin 入口
 - `upstream/mattpocock-skills/`：Matt Pocock skills 上游 Git submodule
 - `dsh-market/`：DSH 插件及生成内容
+- `antigravity-market/`：Antigravity 插件。`ghost-home-repo` 由 `tooling/build-antigravity-home-repo.mjs` 从 `dsh-market/ghost-home-repo/skills` 生成，修改源后重新生成并用 `--check` 校验。`ghost-agent-skills` 与 `mattpocock-skills-zh` 的 Antigravity 清单位于各自 `claude-code-market/plugins/<插件>/.antigravity-plugin/plugin.json`，版本须与 `.claude-plugin/plugin.json` 保持一致
 
 ## 容器化开发
 

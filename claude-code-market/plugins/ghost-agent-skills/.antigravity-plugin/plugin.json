@@ -1,0 +1,20 @@
+{
+  "name": "ghost-agent-skills",
+  "displayName": "Ghost Agent Skills",
+  "version": "0.7.4",
+  "description": "管理 Git 提交、复杂合并冲突、项目 GitHub 账号配置、主线程进度检查、工单粒度检查、spec 开发交付、容器化开发、OrbStack / Docker 容器操作、GCM 工作区收尾和中文技术文档写作。",
+  "author": {
+    "name": "Ghost233",
+    "url": "https://github.com/Ghost233"
+  },
+  "homepage": "https://github.com/Ghost233/ghost-agent-market",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ghost233/ghost-agent-market"
+  },
+  "suggestedPrompts": [
+    "检查当前改动并创建规范的中文 Git 提交",
+    "帮我解决这个 rebase 的复杂合并冲突",
+    "检查这批工单的粒度，然后按 spec 完整交付"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "mattpocock-skills-zh",
+  "displayName": "Matt Pocock Skills (中文版)",
+  "version": "0.2.2",
+  "description": "Matt Pocock《Skills for Real Engineers》的非官方中文翻译版，收录 27 个工程实践与生产力 skill（TDD、代码审查、规格实施、PR、复盘等）。",
+  "author": { "name": "Ghost233", "url": "https://github.com/Ghost233" },
+  "homepage": "https://github.com/Ghost233/ghost-agent-market",
+  "repository": { "type": "git", "url": "https://github.com/Ghost233/ghost-agent-market" },
+  "suggestedPrompts": [
+    "用 grill-with-docs 帮我把这个需求访谈清楚并整理成规格",
+    "按已确认的规格用 implement-spec 开始实现",
+    "对当前分支做一次 code-review，并整理成 PR"
+  ]
+}
