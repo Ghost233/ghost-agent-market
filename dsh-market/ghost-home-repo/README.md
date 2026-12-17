@@ -139,13 +139,13 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 
 MIT
 
-## 工作树管理（0.5.1）
+## 工作树管理（0.5.2）
 
 新建使用 `work_assign({repo, issue, slug})` 或 `work_assign({repo, task, slug})`。路径为 `worktrees/<repo>-<slug>/`。仓库名保留大小写，短名由 Agent 选取，匹配 `^[a-z0-9]+(-[a-z0-9]+)*$`，工单号可选。名称冲突由 Agent 换名。同一工单拆分独立任务时指定不同 branch。
 
 续接时传 `worktree` 绝对路径及原仓库和工单或原内联任务。跨会话、多候选时核对回执后显式指定。`shareWorktree: true` 只共享派单者所在的关联工作树，不能与 `worktree` 同传。执行占用或状态不明时先核实执行者，禁止直接删锁。核验、联编和清理使用回执中的绝对路径。跨会话重新 snapshot，原始起点不变。
 
-在已有 Home Repo 根目录运行 `bash <插件目录>/skills/home-repo-init/scripts/init.sh --upgrade`。仅自动替换已知原版脚本。按输出合并自定义指引和模板，原有工作树不搬迁。手工创建使用 `bash scripts/new-worktree.sh Telegram-iOS 117 ton-wallet` 或 `bash scripts/new-worktree.sh Telegram-iOS - market --task '调整行情页'`。
+插件派单、核验和回收直接使用随包脚本。独立命令保留项目内副本。进入 Home Repo 时，插件在根会话上下文提示缺失、版本差异或本地修改，不自动写入。确认升级时在已有 Home Repo 根目录运行 `bash <插件目录>/skills/home-repo-init/scripts/init.sh --upgrade`。只补齐缺失文件或替换 SHA-256 匹配的旧版通用脚本。发现未知内容或链接时整组停止。仓库地图、模板、Hook 配置和业务脚本均保留。手工创建使用 `bash scripts/new-worktree.sh Telegram-iOS 117 ton-wallet` 或 `bash scripts/new-worktree.sh Telegram-iOS - market --task '调整行情页'`。
 
 旧工作树缺少登记时，核实占用后执行 `bash scripts/new-worktree.sh <repo> <issue> --worktree <绝对路径> --plan <交付清单> --local-only`。清单须含 sessionId 和 tasks，唯一匹配 repo、issue、path、branch、head 才补录。无法确认时保留现场。历史内联任务用 `-` 和 `--task`。
 
@@ -153,13 +153,14 @@ MIT
 
 ### 可选的工作树 Hook
 
-默认不运行脚本，不递归初始化子模块，不下载依赖或编译。需要时由项目维护者在带有 `.dsh-home-repo` 标记的 Home Repo 主检出创建 `scripts/worktree-hooks.json`，按业务仓库目录名精确匹配。两个事件可单独配置。
+默认不运行脚本，不递归初始化子模块，不下载依赖或编译。需要时由项目维护者在带有 `.dsh-home-repo` 标记的 Home Repo 主检出创建 `scripts/worktree-hooks.json`，按业务仓库目录名精确匹配。三个事件可单独配置。
 
 ```json
 {
   "app": {
     "post-create": "prepare.sh",
     "pre-remove": "release.sh",
+    "post-remove": "finish.sh",
     "timeoutMs": 120000
   }
 }
@@ -171,4 +172,7 @@ MIT
 
 - `post-create` 在新建并登记后、派单前执行。项目可设置稀疏检出、准备依赖。失败时保留路径和登记，不启动代理。先按错误修复现场，再以原任务和绝对路径续接。续接、历史补录和共享均跳过创建脚本。
 - `pre-remove` 仅在清理技能完成交付、归属、资源与授权检查后由 `check-gates.mjs` 的 `--remove` 模式调用。项目核对子模块修改、独立提交、归属及引用保护，安全移出依赖副本并还原空目录。重复执行时识别已经移出的副本。插件复核分支、HEAD、合并状态和父仓干净状态后执行普通移除。
-- 退出码 0 表示成功。失败原因写入标准错误。默认每次 120000 毫秒，受入口总时限和取消信号约束。权限错误、超时、执行失败或复核失败时停止该树回收。保留已发生的变化，修复后重新检查再试。项目负责管理镜像、依赖和缓存。
+- 配置 `post-remove` 后，每次 `--remove` 会生成新的 `operationId`，同次 `pre-remove`、`post-remove` 和后续单独重试共用这个字段。项目用它登记移出的副本，重试清理必须幂等。若上次移除失败，请先核对保留的副本，再将其关联到新操作。
+- 仅在 Git 移除成功、原路径消失且已解除登记后执行 `post-remove`。此时 `worktree` 仅表示原路径。项目只清理本次操作的临时副本，不扫描其他任务，不改共享缓存或 Mirror。
+- 执行前写入 `worktrees/_ctx/post-remove-<operationId>.json`，成功后撤销。失败时保留待清理记录。在原会话执行 `node <插件目录>/skills/home-repo-cleanup-worktrees/scripts/check-gates.mjs --retry-post-remove <Home Repo 根目录> <operationId>`。仅重试原脚本，路径被复用或重新登记时停止。
+- 退出码 0 表示成功。失败原因写入标准错误。默认每次 120000 毫秒，受入口总时限和取消信号约束。权限错误、超时、执行失败或复核失败时停止该树回收。保留已发生的变化，移除前失败时修复后重新检查再试。项目负责管理镜像、依赖和缓存。

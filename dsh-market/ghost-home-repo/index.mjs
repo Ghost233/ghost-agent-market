@@ -1,3 +1,4 @@
+import { scriptNotice } from './skills/home-repo-init/scripts/managed-scripts.mjs';
 import { repository, prepare, locateIssue } from './skills/home-repo-coordinate/scripts/worktree.mjs';
 import { run as execFileAsync } from './skills/home-repo-coordinate/scripts/managed-process.mjs';
 import { existsSync, readFileSync, watch } from 'node:fs';
@@ -586,7 +587,7 @@ function workAssignTool(ctx, config) {
           tree.release = undefined;
           void activation.result.then(release, release).catch(e => console.warn('工作树解锁失败', e.message));
         }
-        return { ok: true, name: activation.name, worktree, branch, sharedWorktree: share, postCreate: tree.postCreate };
+        return { ok: true, name: activation.name, worktree, branch, sharedWorktree: share, ...(tree.postCreate && { postCreate: tree.postCreate }) };
       } catch (error) {
         return { ok: false, worktree: tree?.worktree ?? error?.worktree, error: [tree?.worktree, error?.message ?? String(error)].filter(Boolean).join(': ') };
       } finally {
@@ -716,10 +717,11 @@ export function apply(ctx, config) {
         text: (context) => {
           const agent = context?.agent;
           const modeText = homeModeText(agent, config);
-          if (activationMode(config) === 'never' || agentDepth(agent) !== 0 || !findHomeRoot(agentCwd(agent))) {
+          const root = findHomeRoot(agentCwd(agent));
+          if (activationMode(config) === 'never' || agentDepth(agent) !== 0 || !root) {
             return modeText;
           }
-          return [modeText, PR_DELIVERY_PROMPT].filter(Boolean).join('\n\n');
+          return [modeText, scriptNotice(root), PR_DELIVERY_PROMPT].filter(Boolean).join('\n\n');
         },
       }));
     });

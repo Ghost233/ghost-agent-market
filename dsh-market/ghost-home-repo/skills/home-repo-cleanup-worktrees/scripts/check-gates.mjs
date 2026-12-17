@@ -2,10 +2,19 @@
 // 检查当前批次 wrap-up JSON 是否满足自动清理条件。
 import { isDeepStrictEqual } from 'node:util';
 import { cliSignal } from '../../home-repo-coordinate/scripts/managed-process.mjs';
-import { occupancyFile, removeWorktree } from '../../home-repo-coordinate/scripts/worktree.mjs';
+import { occupancyFile, removeWorktree, retryPostRemove } from '../../home-repo-coordinate/scripts/worktree.mjs';
 import { realpathSync, readFileSync, existsSync } from 'node:fs';
 
 const [path, root, planPath, action, target] = process.argv.slice(2);
+if (path === '--retry-post-remove' && process.argv.length === 5) {
+  try {
+    console.log(JSON.stringify(await retryPostRemove(root, planPath, process.env.DSH_SESSION_ID, cliSignal())));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+  process.exit(process.exitCode ?? 0);
+}
 if (!path || (process.argv.length !== 5 && !(process.argv.length === 7 && action === '--remove' && target))) {
   console.error('用法: node check-gates.mjs <报告> <根目录> <会话清单> [--remove <绝对路径>]');
   process.exit(2);

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, readFile, readdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { run } from './managed-process.mjs';
@@ -102,8 +102,8 @@ async function register(file, record, signal) {
 }
 
 // Only the Home Repo owns the configuration and executable. Never search the task checkout.
-async function hook(owner, event, record) {
-  const { root, main, repo, signal } = owner;
+async function resolveHook(owner, event) {
+  const { root, repo } = owner;
   const scripts = join(root, 'scripts');
   const file = join(scripts, 'worktree-hooks.json');
   try {
@@ -116,7 +116,7 @@ async function hook(owner, event, record) {
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`配置无效: ${file}`);
     const settings = Object.hasOwn(config, repo) ? config[repo] : {};
     if (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
-        Object.keys(settings).some(k => !['post-create', 'pre-remove', 'timeoutMs'].includes(k)))
+        Object.keys(settings).some(k => !['post-create', 'pre-remove', 'post-remove', 'timeoutMs'].includes(k)))
       throw new Error(`配置无效: ${file} (${repo})`);
     if (!Object.hasOwn(settings, event)) return;
     const name = settings[event], timeout = settings.timeoutMs ?? 120000;
@@ -124,8 +124,20 @@ async function hook(owner, event, record) {
     if (typeof name !== 'string' || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(name)) throw new Error('需要 scripts 下的文件名');
     const executable = join(scripts, name);
     if (!(await stat(executable))?.isFile()) throw new Error(`脚本不存在或为链接: ${executable}`);
-    const { worktree, branch, baseSha, issue, task } = record;
-    const context = { root, repo, main, worktree, branch, baseSha, issue, task };
+    return { executable, timeout };
+  } catch (error) {
+    throw new Error(`${event} 配置错误: ${error.message}`);
+  }
+}
+
+async function hook(owner, event, record, resolved) {
+  const spec = resolved ?? await resolveHook(owner, event);
+  if (!spec) return;
+  const { executable, timeout } = spec;
+  const { root, repo, main, signal } = owner;
+  const { worktree, branch, baseSha, issue, task, operationId } = record;
+  const context = { root, repo, main, worktree, branch, baseSha, issue, task, operationId };
+  try {
     await run(executable, [event], { cwd: root, signal, timeout,
       env: { ...process.env, HOME_REPO_CONTEXT: JSON.stringify(context) } });
     return 'ok';
@@ -193,6 +205,44 @@ export async function prepare(owner, options) {
   finally { await unlock(); }
 }
 
+async function confirmRemoved(owner, path) {
+  const list = await owner.git('worktree', 'list', '--porcelain', '-z');
+  if (await stat(path) || list.split('\0').includes(`worktree ${path}`))
+    throw new Error(`路径存在或仍在 Git 登记中: ${path}`);
+}
+
+async function finishRemoval(owner, file, { record, executable }) {
+  try {
+    await confirmRemoved(owner, record.worktree);
+    const spec = await resolveHook(owner, 'post-remove');
+    if (!spec || spec.executable !== executable) throw new Error('请恢复原 post-remove 配置');
+    await hook(owner, 'post-remove', record, spec);
+    await unlink(file);
+    return { removed: record.worktree, postRemove: 'ok', operationId: record.operationId };
+  } catch (error) {
+    throw new Error(`Git 移除命令已成功，post-remove 待清理。单独重试 --retry-post-remove "${owner.root}" ${record.operationId}。${error.message}`);
+  }
+}
+
+export async function retryPostRemove(root, id, session, signal) {
+  if (!session || !/^[a-f0-9-]{36}$/.test(id)) throw new Error('缺少会话或操作 ID 无效');
+  root = await realpath(root);
+  const ctx = await directory(join(await directory(join(root, 'worktrees')), '_ctx'));
+  const file = join(ctx, `post-remove-${id}.json`);
+  if (!(await stat(file))?.isFile()) throw new Error(`无待清理记录: ${id}`);
+  const text = await readFile(file, 'utf8');
+  const pending = JSON.parse(text);
+  const { record, repo } = pending;
+  if (pending.root !== root || pending.session !== session || record.operationId !== id || !isAbsolute(record.worktree))
+    throw new Error('待清理记录与会话或操作不匹配');
+  const owner = await repository(root, repo, signal);
+  const release = await lock(ctx, pathKey(record.worktree), session);
+  try {
+    if (await readFile(file, 'utf8') !== text) throw new Error('待清理记录已变化');
+    return await finishRemoval(owner, file, pending);
+  } finally { await release(); }
+}
+
 // Called only after check-gates has matched the fresh report to this session's plan.
 export async function removeWorktree(root, task, session, checkedAt, signal) {
   const { repo, path, head, branch, base } = task;
@@ -223,11 +273,20 @@ export async function removeWorktree(root, task, session, checkedAt, signal) {
     const row = select(rows.filter(r => r.issue || r.task), { worktree: path, verify: true });
     if (row && (row.branch !== branch || (row.issue && row.issue !== String(task.issue))))
       throw new Error('任务登记与清单不符');
-    const preRemove = await hook(owner, 'pre-remove', { worktree: path, branch, issue: String(task.issue),
-      task: row?.task, baseSha: row?.baseSha ?? task.baseSha ?? null });
+    const post = await resolveHook(owner, 'post-remove');
+    const record = { worktree: path, branch, issue: String(task.issue),
+      task: row?.task, baseSha: row?.baseSha ?? task.baseSha ?? null };
+    if (post) record.operationId = randomUUID();
+    const preRemove = await hook(owner, 'pre-remove', record);
     if (preRemove) await check();
     await git('worktree', 'remove', '--', path);
-    if (await stat(path)) throw new Error(`移除后路径仍存在: ${path}`);
-    return { removed: path, preRemove: preRemove ?? 'skipped' };
+    if (!post) {
+      if (await stat(path)) throw new Error(`移除后路径仍存在: ${path}`);
+      return { removed: path, preRemove: preRemove ?? 'skipped' };
+    }
+    const file = join(ctx, `post-remove-${record.operationId}.json`);
+    const pending = { root: owner.root, session, repo, record, executable: post.executable };
+    await writeFile(file, JSON.stringify(pending), { flag: 'wx', mode: 0o600 });
+    return { ...await finishRemoval(owner, file, pending), preRemove: preRemove ?? 'skipped' };
   } finally { await release(); }
 }

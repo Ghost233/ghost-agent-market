@@ -55,4 +55,4 @@
 
 ### 工作树生命周期
 
-可选 Hook 由 Home Repo 维护者在 `scripts/worktree-hooks.json` 按仓库指定，配置与上下文见插件 README。新建登记后执行 `post-create`，失败保留登记和工作树，先修复再按绝对路径续接。续接和共享不重复运行。回收走 `home-repo-cleanup-worktrees`，禁止绕过 `pre-remove`。
+可选 Hook 由 Home Repo 维护者在 `scripts/worktree-hooks.json` 按仓库指定，配置与上下文见插件 README。新建登记后执行 `post-create`，失败保留登记和工作树，先修复再按绝对路径续接。续接和共享不重复运行。回收走 `home-repo-cleanup-worktrees`，按配置执行 `pre-remove`、`git worktree remove` 和 `post-remove`；`post-remove` 与 `pre-remove` 共用 `operationId`，在移除及解除登记后执行，失败时仅按 `operationId` 单独重试。

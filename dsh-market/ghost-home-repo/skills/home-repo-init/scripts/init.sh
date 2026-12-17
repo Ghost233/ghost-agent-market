@@ -9,24 +9,13 @@ source_dir="$(cd "$(dirname "$0")/../../home-repo-coordinate" && pwd)"
 for path in scripts templates AGENTS.md .gitignore .dsh-home-repo; do
   [[ ! -L "$path" ]] || { echo "保留符号链接，停止安装: $path" >&2; exit 2; }
 done
-files=(new-worktree.sh new-worktree.mjs worktree.mjs verify-boundaries.sh verify-boundaries.mjs managed-process.mjs initialize-local-git.py configure_local_git.py)
-# 仅升级已知的 0.4.8 至 0.5.0 原版脚本。自定义内容整组保留，避免混用两版。
-for file in "${files[@]}"; do
-  dst="scripts/$file"
-  [[ ! -L "$dst" ]] || { echo "保留链接: $dst" >&2; exit 2; }
-  [[ -e "$dst" ]] || continue
-  cmp -s "$source_dir/scripts/$file" "$dst" && continue
-  digest=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$dst")
-  case "${1:-}:$file:$digest" in
-    --upgrade:worktree.mjs:7afe5241aec9d7d69f1ac3c7e87a2530d7c9a117082534fdc22a5089b6b59a56|\
-    --upgrade:new-worktree.mjs:08a7ecdf226637cf5f91ba7bc31ed4e52654eabb9efadba504c94d1d2cfcf6db|\
-    --upgrade:verify-boundaries.mjs:4382ad27f0715eba65b95540629946036861f890549330596c2808c342d5987b|\
-    --upgrade:new-worktree.mjs:e768d8d75408540d94a25001b8404e0d577b24ba06a93edb544eabd0fbafd5a9|\
-    --upgrade:verify-boundaries.mjs:1980d6bca322d7d61195eaf1108d8837c8c011163bd792eee5730a2f9ba8d4fc|\
-    --upgrade:verify-boundaries.mjs:79947ec1b8daedc396ba2fcc0adcb8f7fc39c4455d5710ed7e16231adb541419) ;;
-    *) echo "保留本地脚本，请对照 $source_dir/scripts/$file 合并: $dst" >&2; exit 2 ;;
-  esac
-done
+node --input-type=module - "$(dirname "$0")/managed-scripts.mjs" "${1:-}" <<'NODE'
+import { pathToFileURL } from 'node:url';
+const { installScripts } = await import(pathToFileURL(process.argv[2]));
+try { installScripts(process.cwd(), process.argv[3] === '--upgrade'); }
+catch (error) { console.error(error.message); process.exitCode = 2; }
+NODE
+if [[ "${1:-}" == --upgrade ]]; then exit 0; fi
 echo "=== Home Repo 初始化 ==="
 echo ""
 
@@ -52,11 +41,7 @@ fi
 echo ""
 
 # 2. 创建目录结构
-mkdir -p scripts templates docs/standards
-for file in "${files[@]}"; do
-  cmp -s "$source_dir/scripts/$file" "scripts/$file" || cp "$source_dir/scripts/$file" scripts/
-done
-chmod +x scripts/new-worktree.sh scripts/verify-boundaries.sh
+mkdir -p templates docs/standards
 if [[ ! -e AGENTS.md ]]; then
   cp "$source_dir/templates/agents-md.md" AGENTS.md
 elif ! grep -Fq 'worktrees/<repo>-<slug>' AGENTS.md; then

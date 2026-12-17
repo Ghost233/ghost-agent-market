@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { __internals } from '../dsh-market/ghost-home-repo/index.mjs';
@@ -36,7 +36,9 @@ try {
   assert.deepEqual(ctx, { root: home, repo: 'app', main, worktree: join(home, 'worktrees/app-first'),
     branch: 'task/first', baseSha: git(main, 'rev-parse', 'HEAD'), task: 'build' });
   assert.equal(failed.worktree, ctx.worktree);
-  assert.ok((await dispatch({ worktree: ctx.worktree })).ok);
+  const resumed = await dispatch({ worktree: ctx.worktree });
+  assert.ok(resumed.ok);
+  assert.deepEqual(resumed, JSON.parse(JSON.stringify(resumed)));
   assert.ok((await dispatch({ shareWorktree: true }, ctx.worktree)).ok);
   assert.equal(load(log).split('\n').length, 1);
   script('prepare', 'echo ok > ready');
@@ -134,7 +136,47 @@ try {
   assert.equal(load(join(b.path, 'dep/file')), 'v2');
   assert.equal(git(b.path, 'status', '--porcelain'), '');
   await verifyTree(b);
-  const last = remove(b); assert.equal(last.status, 0, last.stderr);
+  config({ ...hooks, 'post-remove': 'finish' });
+  const finish = [path, 'test "$1" = post-remove', 'test ! -e "$tree"',
+    'echo "$HOME_REPO_CONTEXT" >> finished', 'test -d "$tree-dep/.git"'].join('\n');
+  script('finish', finish + '\nexit 9');
+  script('release', 'exit 0');
+  const refused = remove(b);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /git [1-9]/);
+  assert.ok(existsSync(b.path) && !existsSync(join(home, 'finished')));
+  script('release', release);
+  const last = remove(b);
+  assert.notEqual(last.status, 0);
+  assert.match(last.stderr, /post-remove.*待清理/);
+  const before = JSON.parse(load(join(home, 'context')));
+  assert.match(before.operationId, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(JSON.parse(load(join(home, 'finished'))), before);
+  assert.ok(!git(main, 'worktree', 'list', '--porcelain').includes(b.path));
+  const retry = (id = sessionId) => spawnSync(process.execPath, [gates, '--retry-post-remove', home, before.operationId],
+    { cwd: home, env: { ...process.env, DSH_SESSION_ID: id }, encoding: 'utf8' });
+  const attempts = load(join(home, 'attempts'));
+  assert.notEqual(retry('other').status, 0);
+  const pending = join(home, 'worktrees', '_ctx', `post-remove-${before.operationId}.json`);
+  assert.equal(JSON.parse(load(pending)).record.worktree, b.path);
+  git(main, 'worktree', 'add', '--detach', b.path);
+  assert.notEqual(retry().status, 0);
+  renameSync(b.path, b.path + '-aside');
+  assert.match(retry().stderr, /登记/);
+  renameSync(b.path + '-aside', b.path);
+  git(main, 'worktree', 'remove', b.path);
+  config({}); assert.notEqual(retry().status, 0); assert.ok(existsSync(pending));
+  config({ 'post-remove': 'finish', timeoutMs: 100 });
+  script('finish', 'sleep 5');
+  assert.match(retry().stderr, /待清理.*timeout/s);
+  assert.ok(existsSync(pending));
+  config({ 'post-remove': 'finish' });
+  script('finish', finish + '\nmv "$tree-dep" done');
+  const recovered = retry(); assert.equal(recovered.status, 0, recovered.stderr);
+  assert.notEqual(retry().status, 0);
+  assert.equal(load(join(home, 'attempts')), attempts);
+  assert.deepEqual(load(join(home, 'finished')).split('\n').map(line => JSON.parse(line)), [before, before]);
+  assert.ok(existsSync(a.path + '-dep/.git'));
   assert.ok(!existsSync(b.path)); assert.equal(git(mirror, 'rev-parse', 'HEAD'), second);
   config({});
   const old = join(home, 'app.worktrees', 'old');
@@ -143,5 +185,16 @@ try {
   assert.equal(legacy.status, 0, legacy.stderr);
   assert.equal(JSON.parse(legacy.stdout).preRemove, 'skipped');
   assert.ok(!existsSync(old));
+  assert.ok(!existsSync(pending));
+  config({ 'post-remove': 'finish' });
+  script('finish', path + '\ntest ! -e "$tree"\necho "$HOME_REPO_CONTEXT" > success');
+  git(main, 'worktree', 'add', '-b', 'single', old);
+  const single = remove({ ...b, branch: 'single', path: old });
+  assert.equal(single.status, 0, single.stderr);
+  const receipt = JSON.parse(single.stdout);
+  assert.equal(receipt.postRemove, 'ok');
+  assert.equal(receipt.preRemove, 'skipped');
+  assert.equal(JSON.parse(load(join(home, 'success'))).operationId, receipt.operationId);
+  assert.notEqual(receipt.operationId, before.operationId);
   console.log('PASS hooks, shared mirror, independent verification, recovery and legacy removal');
 } finally { rmSync(home, { recursive: true, force: true }); }
