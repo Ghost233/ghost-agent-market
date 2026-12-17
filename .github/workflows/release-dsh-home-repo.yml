@@ -10,6 +10,9 @@ on:
       - 'dsh-market/skills/spec-delivery/**'
       - 'dsh-market/skills/simplify-design/**'
       - 'tooling/build-dsh-matt.mjs'
+      - 'antigravity-market/plugins/ghost-home-repo/**'
+      - 'tooling/build-antigravity-home-repo.mjs'
+      - 'tests/test_antigravity_plugins.py'
       - 'tests/test_dsh_home_repo_bundle.mjs'
       - 'tests/test_dsh_home_repo_model_settings.mjs'
       - 'tests/test_home_flat.mjs'
@@ -59,6 +62,11 @@ jobs:
           node tests/test_home_fail_closed.mjs
           node tests/test_home_lifecycle.mjs
           node --expose-gc tests/stress_home_resources.mjs
+      - name: Verify Antigravity home-repo adaptation
+        timeout-minutes: 2
+        run: |
+          node tooling/build-antigravity-home-repo.mjs --check
+          python3 -m unittest tests/test_antigravity_plugins.py
       - name: Pack bundle and stage release files
         shell: bash
         run: |
