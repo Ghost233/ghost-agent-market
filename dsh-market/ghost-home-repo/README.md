@@ -13,7 +13,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 
 - **home-repo-init**：初始化当前目录为 Home Repo
 - **home-repo-coordinate**：协调协议本身（worktree 隔离、work_assign 派单、work_verify 核验）
-- **home-repo-run**：日常入口。一句「把这批做完」，自动体检 → 分波 → 派单 → 核验 → 汇报
+- **home-repo-run**：日常入口。一句「把这批做完」，按依赖和资源分波。同仓库独立任务默认并行，各用独立工作树和分支。每波最多派 3 个，基线按仓库去重，核验列全本波工作树。
 - **home-repo-issue-audit**：issue 规范与体检。归属/总 issue 引用/验收标准，带 `scripts/audit-issues.mjs`
 - **home-repo-spec-delivery**。第二层交付入口，使用现有 worktree 和派单权限执行 `spec-delivery`。独立安装时可使用随包的同源交付与简化正文。
 - **home-repo-wrap-up**：收尾检查。只查本批任务的五道闸门（开发需求、PR 合并、未提交、issue 关闭、会话归档），任何一项 FAIL 都不能说「做完了」

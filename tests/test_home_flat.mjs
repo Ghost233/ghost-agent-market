@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { __internals } from '../dsh-market/ghost-home-repo/index.mjs';
-import { locateIssue } from '../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/worktree.mjs';
+import { locateIssue, occupancyFile } from '../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/worktree.mjs';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'home-flat-')));
 const script = fileURLToPath(new URL('../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/new-worktree.sh', import.meta.url));
@@ -15,11 +16,13 @@ const ctx = join(base, '_ctx');
 const checkout = slug => join(base, `${repo}-${slug}`);
 const session = id => ({ agent: { session: { header: { id, cwd: root } } } });
 let active, fail = false;
+const activations = [], gates = new Map();
 const tool = __internals.workAssignTool({ get: key => key === 'subagents' && ({
-  async startActivation({ cwd }) {
+  async startActivation({ cwd, name, label, prompt }) {
     if (fail) throw new Error('activation failed');
     assert.equal(cwd, realpathSync(cwd));
-    return { name: 'child', result: active?.promise };
+    activations.push({ cwd, name, label, prompt });
+    return { name: 'child', result: gates.get(cwd)?.promise ?? active?.promise };
   },
 }) }, {});
 const dispatch = (args, id = 'one') => tool.execute({ repo, root, task: '钱包', ...args }, session(id));
@@ -77,6 +80,76 @@ try {
   assert.equal(stopped.worktree, checkout('market'));
   assert.equal(JSON.parse(check()).ready, true);
   fail = false;
+  // 同会话同仓不同任务：两次派单同时启动并保持执行，工作树、登记、分支与改动互相隔离。
+  {
+    const alphaWt = checkout('alpha'), betaWt = checkout('beta');
+    const gateA = Promise.withResolvers(), gateB = Promise.withResolvers();
+    gates.set(alphaWt, gateA); gates.set(betaWt, gateB);
+    const verify = __internals.workVerifyTool();
+    const snap = await verify.execute({ root, mode: 'snapshot', repos: [repo] }, session('parallel'));
+    assert.ok(snap.ok && snap.baseline, snap.report);
+    const before = activations.length;
+    const [alpha, beta] = await Promise.all([
+      dispatch({ slug: 'alpha', task: '任务甲', name: 'worker-alpha' }, 'parallel'),
+      dispatch({ slug: 'beta', task: '任务乙', name: 'worker-beta' }, 'parallel'),
+    ]);
+    assert.equal(alpha.ok, true, alpha.error);
+    assert.equal(beta.ok, true, beta.error);
+    assert.equal(alpha.worktree, alphaWt);
+    assert.equal(beta.worktree, betaWt);
+    assert.equal(alpha.branch, 'task/alpha');
+    assert.equal(beta.branch, 'task/beta');
+    const launched = activations.slice(before);
+    assert.equal(launched.length, 2);
+    const launchA = launched.find(a => a.cwd === alphaWt);
+    const launchB = launched.find(a => a.cwd === betaWt);
+    assert.deepEqual([launchA?.name, launchA?.label], ['worker-alpha', 'Demo-iOS[alpha]']);
+    assert.deepEqual([launchB?.name, launchB?.label], ['worker-beta', 'Demo-iOS[beta]']);
+    assert.match(launchA.prompt[0].text, /任务甲/);
+    assert.doesNotMatch(launchA.prompt[0].text, /任务乙/);
+    assert.match(launchB.prompt[0].text, /任务乙/);
+    assert.doesNotMatch(launchB.prompt[0].text, /任务甲/);
+    assert.ok(existsSync(occupancyFile(root, alphaWt)) && existsSync(occupancyFile(root, betaWt)));
+    assert.match((await dispatch({ slug: 'alpha', task: '任务甲' }, 'parallel')).error, /占用/);
+    assert.match((await dispatch({ worktree: betaWt, task: '任务乙' }, 'parallel')).error, /占用/);
+
+    const baseSha = git(main, 'rev-parse', 'HEAD');
+    writeFileSync(join(alphaWt, 'alpha.txt'), 'alpha\n');
+    git(alphaWt, 'add', 'alpha.txt');
+    git(alphaWt, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', 'commit', '-qm', 'alpha work');
+    writeFileSync(join(betaWt, 'beta.txt'), 'beta\n');
+    assert.equal(existsSync(join(betaWt, 'alpha.txt')), false);
+    assert.equal(existsSync(join(alphaWt, 'beta.txt')), false);
+    assert.equal(existsSync(join(main, 'alpha.txt')), false);
+    assert.equal(existsSync(join(main, 'beta.txt')), false);
+    assert.equal(git(main, 'rev-parse', 'HEAD'), baseSha);
+    assert.equal(git(main, 'status', '--porcelain'), '');
+    assert.equal(git(alphaWt, 'branch', '--show-current'), 'task/alpha');
+    assert.equal(git(betaWt, 'branch', '--show-current'), 'task/beta');
+    assert.equal(git(betaWt, 'rev-parse', 'HEAD'), baseSha);
+    assert.equal(git(betaWt, 'status', '--porcelain'), '?? beta.txt');
+    const recordA = JSON.parse(readFileSync(join(ctx, 'Demo-iOS-alpha.md'), 'utf8').split('\n')[1]);
+    const recordB = JSON.parse(readFileSync(join(ctx, 'Demo-iOS-beta.md'), 'utf8').split('\n')[1]);
+    assert.deepEqual([recordA.task, recordA.worktree, recordA.branch, recordA.session, recordA.baseSha],
+      ['任务甲', alphaWt, 'task/alpha', 'parallel', baseSha]);
+    assert.deepEqual([recordB.task, recordB.worktree, recordB.branch, recordB.session, recordB.baseSha],
+      ['任务乙', betaWt, 'task/beta', 'parallel', baseSha]);
+    // 先完成的子代理只释放自己的工作树，另一个仍在执行且保持占用。
+    gateA.resolve();
+    for (let i = 0; i < 100 && existsSync(occupancyFile(root, alphaWt)); i++) await delay(10);
+    assert.equal(existsSync(occupancyFile(root, alphaWt)), false);
+    assert.ok(existsSync(occupancyFile(root, betaWt)));
+    assert.equal((await dispatch({ worktree: alphaWt, task: '任务甲' }, 'parallel')).ok, true);
+    assert.match((await dispatch({ worktree: betaWt, task: '任务乙' }, 'parallel')).error, /占用/);
+    gateB.resolve();
+    for (let i = 0; i < 100 && existsSync(occupancyFile(root, betaWt)); i++) await delay(10);
+    assert.equal((await dispatch({ worktree: betaWt, task: '任务乙' }, 'parallel')).ok, true);
+    gates.clear();
+    const checked = await verify.execute({ root, mode: 'check', baseline: snap.baseline, worktrees: [alphaWt, betaWt] }, session('parallel'));
+    assert.equal(checked.ok, true, checked.report);
+    assert.equal((checked.report.match(/\[EXPECT\]/g) ?? []).length, 2, checked.report);
+    assert.doesNotMatch(checked.report, /\[CROSS\]/);
+  }
   assert.equal((await dispatch({ task: '布局', slug: 'changed' })).worktree, checkout('market'));
   const manual = (...args) => execFileSync('bash', [script, '--root', root, '--local-only', ...args], { encoding: 'utf8', stdio: 'pipe' });
   manual(repo, '117', 'ton');
@@ -163,5 +236,5 @@ try {
   const restored = await subCheck();
   assert.equal(restored.ok, true, restored.report);
   assert.doesNotMatch(restored.report, /\[CROSS\]/);
-  console.log('PASS flat layout, dispatch, contention, recovery, manual, legacy and Git ownership');
+  console.log('PASS flat layout, dispatch, parallel isolation, contention, recovery, manual, legacy and Git ownership');
 } finally { rmSync(root, { recursive: true, force: true }); }

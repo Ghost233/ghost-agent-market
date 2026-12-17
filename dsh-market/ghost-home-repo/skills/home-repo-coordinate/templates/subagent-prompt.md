@@ -20,7 +20,7 @@ issue 正文：
 <gh issue view <n> --repo <owner>/<repo> --json body -q .body 的原文>
 
 边界：
-  只在这个 worktree 内写入。续接与跨仓联编使用负责人确认的实际路径，禁止按名称猜测配对。
+  只在这个 worktree 内写入，遵守分配的文件范围。生成物、测试库或端口与并行任务冲突时，先隔离或通知 lead。续接与跨仓联编使用负责人确认的实际路径，禁止按名称猜测配对。
   需要主 checkout 或其他仓库的信息时只读；需要改动就报告 lead。
   每次 bash 调用都带 workdir=<worktree>，文件用绝对路径（cd 不跨调用持久）。
 

@@ -1,6 +1,6 @@
 ---
 name: home-repo-run
-description: 日常入口：一句话跑一批 issue。自动做 issue 体检、按依赖分波、work_assign 派单、work_verify 核验收尾。用户只说「把这批做完」就能用。
+description: 日常入口：一句话跑一批 issue。先体检，同仓库独立任务默认并行，按依赖和资源分波，使用 work_assign 派单、work_verify 整波核验。用户只说「把这批做完」就能用。
 ---
 
 # 跑一批 Home Repo 任务
@@ -42,23 +42,22 @@ node <skill目录>/../home-repo-issue-audit/scripts/audit-issues.mjs --root <hom
 
 ## 第 2 步：分波
 
-用户没指定顺序时按这三条拍：
+除用户指定顺序和已确认的前置条件外，独立任务默认并行，同仓库也可以同波。按 `home-repo-coordinate` 的并行条件核对工单、时间线、写入范围和共享资源。
 
-1. 同一仓库的任务**串行**（worktree 同名冲突、review 也串）
-2. 跨仓库且互不依赖的可以并行
-3. 一波最多 3 个：并发槽位 8 是整棵树共享的，第三层嵌套会再吃槽位
+1. 先选出前置已满足的任务。把必要的联测、只读审查也列入时间线，标明各自等待的产物。
+2. 同波最多派 3 个第二层任务。整棵树共享 8 个槽位，按可用容量给第三层留余量。容量不足的任务留到下一波。
+3. 对必须等待的任务写清冲突对象和解除条件。先查工单和现有代码，仍无法确认时只暂缓相关任务。
 
-核对已审阅时间线中的并行关系、工单正文及工单系统中的「依赖 / blocked by / 前置」，结合共享工作区和环境限制分波。没有证据的依赖或并行安全标为待确认；整波核验是调度约束，不写成同波任务间的业务依赖。明确需要联测、审查等无独立工单的工作时，也将它们作为本轮时间线节点安排。
-拿不准就把分波结果先给用户看一眼（一行一个波次），再动手。
+例如，A#12 改导出、A#13 改搜索，写入和测试资源独立，两者同波。B#7 需要 A#12 的新接口，等接口可用且本波核验通过后启动。A#13 与 B#7 之间没有业务依赖。
 
 ## 执行纪律（用户提到 spec-delivery / 持续跑 / 带约束时）
 
 `spec-delivery` 是 Matt 那套执行模式，它自己要求**根会话 + 团队任务板 + 共享 checkout**；
 本框架顶层直调 `subagent` 会被 guard 拒绝，两者不能平铺叠加。但它的三件内核可以直接搬过来：
 
-### 1. 并行
+### 1. 同波派单
 
-按上面的分波约束，每波最多 3 个；`work_assign` 每个任务一个 worktree，互不干扰。
+取得基线后连续发出本波的 `work_assign`。记录每次返回的代理名、工作树绝对路径与分支，不等前一个任务完工再派下一个。回执异常时先核实代理是否已启动，避免重复派单。
 
 ### 2. 持续执行
 
@@ -95,9 +94,7 @@ work_assign({ repo, issue, slug, instructions: [
 
 ### 可选：审查波
 
-用户要「实现与审查分开」时，第一波完成后另派一个只读审查任务：同一 repo 新建 issue（或复用
-已建的审查 issue），`instructions` 写「只读审查：按 code-review 的 Standards 与 Spec 两轴看 diff，
-输出 P0/P1/P2，不要改代码」，`work_assign` 到独立 worktree。实现者不审自己。
+用户要「实现与审查分开」时，给独立审查者提供明确基准、固定候选提交或只读差异文件、规格与验收证据。同仓库的独立候选可并行审查，按 Standards 和 Spec 两轴报告 P0/P1/P2。实现者不审自己。用已有审查工单或内联 `task` 派单，禁止把新建工作树的默认 HEAD 当作候选。
 
 ## 第 3 步：每波执行
 
@@ -108,32 +105,36 @@ work_assign({ repo, issue, slug, instructions: [
 沿用 Timeline 时，派单 `instructions` 写入 `Timeline: tree=<id>; tasks=<ids>`、本次范围和完成标准。派单前核对节点状态、前置条件、并行安全与并发限制；工单之间及无独立工单的联测、审查等工作均在同一棵树里追踪。每波核验后，把已验证的结果、证据及阻塞原因更新回对应节点，重新判断后续任务能否启动。
 无独立工单的必要工作由负责人执行或按既有交付流程组织；根据各自前置条件安排并验收，不随关联工单完成自动标为完成。
 
-```
-const { ok, baseline } = await work_verify({ mode: "snapshot", root: "<home>", repos: [<本波所有目标子仓库目录名>] })
-// 只有 ok 且取得本波 baseline 才派单，由根负责人保管该路径。
-work_assign({ repo, issue, slug, instructions })   // 每个任务一次；name 用 impl-<repo>-<issue>；
-                                                    // instructions 采用上一节对应的执行纪律
+以上面的 A#12 和 A#13 为例。以下为工具调用示意，`exportRules`、`searchRules` 分别带入对应的任务节点、写入范围和验收条件。
+
+```js
+const { ok, baseline } = await work_verify({ mode: "snapshot", repos: ["A"] })
+if (!ok || !baseline) throw new Error("缺少本波基线，停止派单")
+const a = await work_assign({ repo: "A", issue: 12, slug: "export", name: "impl-export", instructions: exportRules })
+const b = await work_assign({ repo: "A", issue: 13, slug: "search", name: "impl-search", instructions: searchRules })
 ```
 
-派完就等完成通知（`delivery: parent`），**不要轮询**。同波全部回报后，根负责人统一核验一次：
+`await work_assign` 只等派单回执。每次核对 `ok`、路径和分支，失败时保留已启动任务和已建树的记录，先核实现场。派完等完成通知（`delivery: parent`），不要轮询。两项全部回报后，根负责人用原基线统一核验。
 
-```
-work_verify({ mode: "check", baseline, root: "<home>", worktrees: [<本波全部 worktree>] })
+```js
+await work_verify({ mode: "check", baseline, worktrees: [a.worktree, b.worktree] })
 ```
 
 `check` 只核验本波列出的预期 worktree 及其所属仓库的主检出，其他会话的工作树和分支不在范围。数组仍须列全本波自己的全部 worktree，漏掉的不会被核验。
 
 ## 第 4 步：裁决
 
+本波核验通过后，按最新前置条件继续第 3 步，直到没有下一波。用户指定确认点时按要求等待。已获合并授权时，同一目标分支逐个合并，每次按更新后的基线复验后续候选。
+
 | 结果 | 动作 |
 |---|---|
-| 全 EXPECT，用户没要求你合并 | 汇报改动 + 验证结果，等用户决定是否合并 |
+| 全 EXPECT，用户没要求你合并 | 记录改动和验证结果，保留分支，继续不依赖合并的工作 |
 | 未核验或异常退出 | 暂停关联任务、合并和清理。先确认旧进程已回收，再用原基线复核，避免重复启动。 |
 | 有 CROSS | **停**。列出越界路径与 diff，不合并、不回退，等用户 |
 | 实现不对 | `send_message` 给同一个子代理，附审查意见；不要新开 |
 | 需求不对 | 改 issue 正文，重新 `work_assign` |
 
-## 第 5 步：收尾
+## 第 5 步：全部波次完成后收尾
 
 - 调用 `skill({ name: "home-repo-wrap-up" })`，从当前会话派单回执和交付记录生成该技能规定的 JSON 清单，逐项列出工作树、分支、交付 SHA、实际目标和对应 PR，禁止用工单号推断归属。带入本会话清单、GCM 管理目录的归属证据和各任务的测试证据。下方五道闸门复用本次调用生成的同一份报告。下方命令由收尾 Skill 执行一次，批次入口直接读取报告。
 
@@ -147,7 +148,6 @@ work_verify({ mode: "check", baseline, root: "<home>", worktrees: [<本波全部
   再汇报。WARN、缺证据、残留作业均阻止归档与清理。细节与修法见 [home-repo-wrap-up](../home-repo-wrap-up/SKILL.md)。
 - 更新 Home Repo 总 issue 的 task list（勾掉完成的）
 - 汇报固定四段：本波做了哪些 issue、每个的 worktree 与分支、核验结论、收尾检查结果
-- 还有下一波就接着派；用户说过「派完等我确认」就停
 
 ## 不要做
 

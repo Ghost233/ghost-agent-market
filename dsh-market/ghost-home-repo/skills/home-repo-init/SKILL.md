@@ -48,7 +48,7 @@ mkdir -p scripts templates docs/standards
 
 ## 下一步
 
-初始化完成后，使用 `home-repo-coordinate` skill 协调跨仓库 feature。
+初始化完成后，用 `home-repo-run` 批量派单。按 `home-repo-coordinate` 的并行条件分波，同仓库独立任务可使用不同工作树和分支同时执行。
 
 在已有 Home Repo 根目录运行 `bash <插件目录>/skills/home-repo-init/scripts/init.sh --upgrade`。进入已有 Home Repo 时检查脚本差异。升级按插件内置的原版 SHA-256 清单核对，仅自动覆盖确认未改的托管脚本；本地修改、未知版本或符号链接一律保留并停止。升级不写仓库地图、Hook 配置、模板或其他业务规则，原有工作树不搬迁。手工创建使用 `bash scripts/new-worktree.sh Telegram-iOS 117 ton-wallet` 或 `bash scripts/new-worktree.sh Telegram-iOS - market --task '调整行情页'`。
 

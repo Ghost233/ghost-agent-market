@@ -333,6 +333,12 @@ const announced = registerPrompt(ON);
 assert.ok(announced, '开启后仍注册同一个 context');
 assert.ok(announced.text({ agent: coordAgent }).includes('协调者'), '开启后协调者拿到模式块');
 assert.ok(announced.text({ agent: coordAgent }).includes(prSkillCall));
+assert.match(announced.text({ agent: coordAgent }), /同仓库独立任务默认并行/);
+for (const skill of ['home-repo-run', 'home-repo-coordinate', 'development-timeline', 'review-development-timeline']) {
+  const guide = readFileSync(new URL(`../dsh-market/ghost-home-repo/skills/${skill}/SKILL.md`, import.meta.url), 'utf8');
+  assert.match(guide, /同仓库.*(?:并行|同波)/, skill);
+  assert.doesNotMatch(guide, /同一仓库(?:的任务)?(?:\*\*)?串行|review 也串/, skill);
+}
 const announcedExecText = announced.text({ agent: execAgent });
 assert.ok(announcedExecText.includes('第 3 层执行者'), '开启后子代理拿到执行者块');
 assert.ok(!announcedExecText.includes(prSkillCall));
