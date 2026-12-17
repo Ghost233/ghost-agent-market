@@ -71,7 +71,7 @@ work_assign({ repo: "ghost-agent-market", issue: 4, slug: "home-repo-isolation" 
 
 它一次做完：
 
-- worktree 不存在就建（`worktrees/<repo>/<issue>-<slug>`，分支默认 `issue/<issue>-<slug>`）
+- 核实任务及占用后复用或新建（`worktrees/<repo>-<slug>`，分支默认 `issue/<issue>-<slug>`）
 - 用 `gh issue view` 抓 issue **正文原文**，内联进 prompt
 - 写死三件事实：工作目录、分支、主 checkout 路径
 - `startActivation({ cwd: worktree, delivery: 'parent' })`，立即返回子代理名字
@@ -176,3 +176,9 @@ bash scripts/verify-boundaries.sh check --root <home> --baseline <baseline> --ex
 **work_verify 没有核验本批某个 worktree**：`check` 只核验显式传入的预期 worktree；把本波全部 worktree 放进 `worktrees` 数组。其他会话的工作树不需要也不应传入。
 
 **work_verify 报「基线未包含相关仓库主检出」**：`snapshot` 的 `repos` 漏了该仓库。未派单时重新做快照；已派单后保留证据并人工复核，不能用事后快照证明先前改动。
+
+## 工作树管理（0.4.9）
+
+新建使用 `work_assign({repo, issue, slug})` 或 `work_assign({repo, task, slug})`。路径为 `worktrees/<repo>-<slug>/`。仓库名保留大小写，短名由 Agent 选取，匹配 `^[a-z0-9]+(-[a-z0-9]+)*$`，工单号可选。名称冲突由 Agent 换名。同一工单拆分独立任务时指定不同 branch。
+
+续接时传 `worktree` 绝对路径及原仓库和工单或原内联任务。跨会话、多候选时核对回执后显式指定。`shareWorktree: true` 只共享派单者所在的关联工作树，不能与 `worktree` 同传。执行占用或状态不明时先核实执行者，禁止直接删锁。核验、联编和清理使用回执中的绝对路径。跨会话重新 snapshot，原始起点不变。

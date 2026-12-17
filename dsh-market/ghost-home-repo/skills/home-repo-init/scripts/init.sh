@@ -1,8 +1,28 @@
 #!/bin/bash
-# init.sh - 初始化 Home Repo
-
-set -e
-
+set -eu
+case "${1:-}" in
+  --upgrade) [[ -f .dsh-home-repo ]] || { echo "请在已有 Home Repo 根目录升级" >&2; exit 2; } ;;
+  "") ;;
+  *) echo "用法: init.sh [--upgrade]" >&2; exit 2 ;;
+esac
+source_dir="$(cd "$(dirname "$0")/../../home-repo-coordinate" && pwd)"
+for path in scripts templates AGENTS.md .gitignore .dsh-home-repo; do
+  [[ ! -L "$path" ]] || { echo "保留符号链接，停止安装: $path" >&2; exit 2; }
+done
+files=(new-worktree.sh new-worktree.mjs worktree.mjs verify-boundaries.sh verify-boundaries.mjs managed-process.mjs initialize-local-git.py configure_local_git.py)
+# 仅升级已知的 0.4.8 原版脚本。自定义内容整组保留，避免混用两版。
+for file in "${files[@]}"; do
+  dst="scripts/$file"
+  [[ ! -L "$dst" ]] || { echo "保留链接: $dst" >&2; exit 2; }
+  [[ -e "$dst" ]] || continue
+  cmp -s "$source_dir/scripts/$file" "$dst" && continue
+  digest=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$dst")
+  case "${1:-}:$file:$digest" in
+    --upgrade:new-worktree.mjs:e768d8d75408540d94a25001b8404e0d577b24ba06a93edb544eabd0fbafd5a9|\
+    --upgrade:verify-boundaries.mjs:79947ec1b8daedc396ba2fcc0adcb8f7fc39c4455d5710ed7e16231adb541419) ;;
+    *) echo "保留本地脚本，请对照 $source_dir/scripts/$file 合并: $dst" >&2; exit 2 ;;
+  esac
+done
 echo "=== Home Repo 初始化 ==="
 echo ""
 
@@ -28,49 +48,22 @@ fi
 echo ""
 
 # 2. 创建目录结构
-echo "创建目录结构..."
 mkdir -p scripts templates docs/standards
-echo "✓ 目录结构创建完成"
-
-echo ""
-
-# 3. 创建 AGENTS.md
-if [ -f AGENTS.md ]; then
-  echo "⚠ AGENTS.md 已存在，跳过创建"
-else
-  echo "创建 AGENTS.md..."
-  cat > AGENTS.md << 'AGENTSEOF'
-# Home Repo
-
-跨仓库协调中心。
-
-## 仓库地图
-
-| 仓库 | 路径 | 说明 |
-|------|------|------|
-| 示例仓库 | ../path/to/repo | 仓库说明 |
-
-## 跨仓库 Feature 流程
-
-1. 在本仓库讨论总设计，创建总 issue
-2. 拆任务到各仓库，创建仓库 issue（引用总 issue）
-3. 根负责人每波用 work_verify snapshot，传入 repos（本波目标子仓库目录名），获取并保存 baseline。
-4. 用 work_assign 派单，执行层回报改动和作业回收结果。
-5. 全部回报后用原 baseline 和本波全部 worktrees 执行一次 check（只核验这些 worktree 及其所属仓库主检出，不扫描其他会话的工作树或分支）；核验失败时暂停合并与清理。
-
-## 子代理 Prompt 模板
-
-见 templates/subagent-prompt.md。
-
-## 规范
-
-跨仓库规范见 docs/standards/。
-AGENTSEOF
-  echo "✓ AGENTS.md 创建完成"
+for file in "${files[@]}"; do
+  cmp -s "$source_dir/scripts/$file" "scripts/$file" || cp "$source_dir/scripts/$file" scripts/
+done
+chmod +x scripts/new-worktree.sh scripts/verify-boundaries.sh
+if [[ ! -e AGENTS.md ]]; then
+  cp "$source_dir/templates/agents-md.md" AGENTS.md
+elif ! grep -Fq 'worktrees/<repo>-<slug>' AGENTS.md; then
+  echo "保留现有 AGENTS.md，请对照 $source_dir/templates/agents-md.md 合并工作树说明"
 fi
-
-echo ""
-
+if [[ ! -e templates/subagent-prompt.md && ! -L templates/subagent-prompt.md ]]; then
+  cp "$source_dir/templates/subagent-prompt.md" templates/
+elif ! cmp -s "$source_dir/templates/subagent-prompt.md" templates/subagent-prompt.md; then
+  echo "保留自定义派单模板，请对照 $source_dir/templates/subagent-prompt.md 合并"
+fi
+if [[ -e scripts/create-worktree.sh ]]; then echo "保留旧入口 scripts/create-worktree.sh，新任务请用 scripts/new-worktree.sh"; fi
 # 4. 创建 .gitignore
 if [ -f .gitignore ]; then
   echo "⚠ .gitignore 已存在，跳过创建"
@@ -98,20 +91,5 @@ fi
 
 echo ""
 
-# 5. 安装 worktree 脚本（从 home-repo-coordinate skill 复制）
-SKILL_SCRIPTS="$(cd "$(dirname "$0")" && pwd)/../../home-repo-coordinate/scripts"
-if [ -d "$SKILL_SCRIPTS" ]; then
-  cp "$SKILL_SCRIPTS/new-worktree.sh" "$SKILL_SCRIPTS/verify-boundaries.sh" "$SKILL_SCRIPTS/verify-boundaries.mjs" "$SKILL_SCRIPTS/new-worktree.mjs" "$SKILL_SCRIPTS/managed-process.mjs" scripts/
-  chmod +x scripts/new-worktree.sh scripts/verify-boundaries.sh
-  echo "✓ worktree 脚本已安装（new-worktree.sh / verify-boundaries.sh）"
-else
-  echo "⚠ 未找到 $SKILL_SCRIPTS，跳过脚本安装"
-fi
-
-echo ""
-echo "=== 初始化完成 ==="
-echo ""
-echo "下一步："
-echo "1. 编辑 AGENTS.md，填写你的仓库地图"
-echo "2. 提交到 git"
-echo "3. 使用 home-repo-coordinate skill 协调跨仓库 feature"
+if ! grep -Fxq /worktrees/ .gitignore; then printf "\n/worktrees/\n" >> .gitignore; fi
+echo "Home Repo 工作树脚本已同步。已有工作树原地保留。"

@@ -1,3 +1,4 @@
+import { repository, prepare, locateIssue } from './skills/home-repo-coordinate/scripts/worktree.mjs';
 import { run as execFileAsync } from './skills/home-repo-coordinate/scripts/managed-process.mjs';
 import { existsSync, readFileSync, watch } from 'node:fs';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
@@ -115,7 +116,7 @@ function homeModeText(agent, config) {
     '- Home Repo 仓库自己只放总 issue（跨仓库设计、任务清单）；建错地方 work_assign 会抓不到需求。',
     '',
     '派单：',
-    '- 用 work_assign({repo, issue, slug})；顶层直接调 subagent / subagent_fork 会被拒绝。',
+    '- 新建用 work_assign({repo, issue, slug})，目录为 worktrees/<repo>-<slug>，续接用 worktree 绝对路径，禁止按名称推断归属；顶层直接调 subagent / subagent_fork 会被拒绝。',
     '- 并发槽位 8 且整棵树共享，一波最多派 3 个，给第三层留嵌套余量。',
     '- 派单前 work_verify({mode:"snapshot", repos:[...本波目标子仓库目录名]})；保存返回的 baseline，一波结束后 work_verify({mode:"check", baseline, worktrees:[...本波全部 worktree]})。',
     '- 核验只由根负责人执行。缺基线、取消、超时或 ERROR 时停止派单和清理，确认回收后再处理。',
@@ -146,7 +147,7 @@ function workVerifyTool(ctx = {}) {
         repo: { type: 'string', description: '仓库目录名，如 ghost-agent-market' },
         issue: { type: 'string', description: 'issue 号' },
         slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
-        worktree: { type: 'string', description: '期望被改动的单个 worktree 绝对路径；省略时由 repo/issue/slug 推导' },
+        worktree: { type: 'string', description: '期望被改动的单个 worktree 绝对路径；省略时由仓库和工单记录定位' },
         worktrees: { type: 'array', items: { type: 'string' }, description: '批量核验：一波并行多个子代理时，一次传入本波全部预期的 worktree 绝对路径' },
         baseline: { type: 'string', description: 'check 必填，使用同批 snapshot 返回的 baseline' },
       },
@@ -174,7 +175,7 @@ function workVerifyTool(ctx = {}) {
       const argv = [VERIFY_SCRIPT, mode, '--root', root];
       if (header?.id) argv.push('--session', header.id);
       if (args.baseline) argv.push('--baseline', args.baseline);
-      // 预期目录：worktrees 数组 > worktree（字符串，或模型手滑传成数组）> repo/issue/slug 推导。
+      // 预期目录：worktrees 数组 > worktree（字符串，或模型手滑传成数组）> 仓库和工单记录定位。
       const expected = [];
       const push = (value) => {
         if (Array.isArray(value)) for (const item of value) push(item);
@@ -183,7 +184,8 @@ function workVerifyTool(ctx = {}) {
       push(args.worktrees);
       push(args.worktree);
       if (expected.length === 0 && args.repo && args.issue) {
-        expected.push(`${root}/worktrees/${args.repo}/${args.issue}${args.slug ? `-${args.slug}` : ''}`);
+        try { expected.push(await locateIssue(root, args.repo, args.issue, exec?.signal)); }
+        catch (e) { return { ok: false, exitCode: 2, report: `ERROR: ${e.message}` }; }
       }
       if (mode === 'check' && expected.length === 0) {
         return { ok: false, exitCode: 2, report: 'ERROR: check 至少需要一个预期 worktree（worktrees/worktree 或 repo+issue），不扫描全部工作树' };
@@ -240,7 +242,7 @@ const bundledCandidates = catalog.skills.map(({ name, description, invocation })
 }));
 
 // ---------- 子仓库 skill 发现（动态 Provider，决策见 docs/adr/0001） ----------
-const SKIP_TOP = new Set(['node_modules']);
+const SKIP_TOP = new Set(['node_modules', 'worktrees']);
 const RANK_REPO_DSH = 150;    // 子仓库 .dsh/skills（对应 DSH 原生 project-dsh=100 的相对次序）
 const RANK_REPO_AGENTS = 250; // 子仓库 .agents/skills（对应原生 project-agents=200）
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -479,7 +481,8 @@ function workAssignTool(ctx, config) {
         issue: { type: 'string', description: '仓库 issue 号' },
         task: { type: 'string', description: '内联任务文本（不走 issue）。第二层把子任务派给第三层时用；与 issue 二选一' },
         shareWorktree: { type: 'boolean', description: 'true 时子代理共享调用方的 worktree（同一 checkout，靠文件归属分工），不新建 worktree；只能从 worktree 内调用' },
-        slug: { type: 'string', description: 'worktree 短名，如 home-repo-isolation' },
+        slug: { type: 'string', description: '新建必填，使用小写英文、数字及中间连字符' },
+        worktree: { type: 'string', description: '续接已核实的工作树绝对路径，不会新建，与 shareWorktree 互斥' },
         branch: { type: 'string', description: '新建 worktree 使用的分支；共享时忽略这个参数，返回当前实际分支' },
         name: { type: 'string', description: '子代理名（小写字母数字连字符，≤32）；省略时自动生成' },
         root: { type: 'string', description: 'home repo 绝对路径；省略时用当前会话工作目录' },
@@ -525,51 +528,36 @@ function workAssignTool(ctx, config) {
       const task = typeof args.task === 'string' ? args.task.trim() : '';
       if (!issueId && !task) return { ok: false, error: '需要 issue（抓仓库 issue 正文）或 task（内联任务文本）' };
       const share = args.shareWorktree === true;
-      if (share && !callerCwd) return { ok: false, error: 'shareWorktree 需要调用方有工作目录' };
-      if (!issueId && !share && !args.slug) return { ok: false, error: '内联任务且不共享 worktree 时必须给 slug（它决定 worktree 目录名）' };
-      const slug = args.slug ?? (issueId ? 'work' : 'subtask');
-      const requestedBranch = args.branch ?? (issueId ? `issue/${issueId}-${slug}` : `task/${slug}`);
-      const worktree = share
-        ? callerCwd
-        : (issueId ? `${root}/worktrees/${repo}/${issueId}-${slug}` : `${root}/worktrees/${repo}/${slug}`);
-      const mainCheckout = `${root}/${repo}`;
-      if (share && (callerCwd === mainCheckout || callerCwd === root)) {
-        return { ok: false, error: 'shareWorktree 只能由 worktree 里的任务使用：调用方当前在主 checkout 或 Home Repo 根' };
-      }
-      const label = issueId ? `${repo}#${issueId}` : `${repo}[${slug}]`;
-
+      if (share && (!callerCwd || args.worktree != null)) return { ok: false, error: 'shareWorktree 需当前工作目录且与 worktree 互斥' };
+      if (args.worktree != null && !args.worktree) return { ok: false, error: 'worktree 不能为空' };
+      const slug = args.slug;
+      const label = issueId ? `${repo}#${issueId}` : `${repo}[${slug || 'task'}]`;
+      let tree;
       try {
+        const owner = await repository(root, repo, exec?.signal);
+        const mainCheckout = owner.main;
         const env = issueId ? ghEnvFor(ctx, headerCwd) : SCRIPT_ENV;
-        if (!share && !existsSync(worktree)) {
-          const newScript = fileURLToPath(new URL('./skills/home-repo-coordinate/scripts/new-worktree.mjs', import.meta.url));
-          await execFileAsync(process.execPath, [newScript, '--local-only', repo, issueId || '-', slug, requestedBranch, '--root', root], {
-            env, signal: exec?.signal, grace: 3000, timeout: 180000, maxBuffer: 8 << 20,
-          });
-        }
-        let branch = requestedBranch;
-        if (share) {
-          const { stdout } = await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
-            cwd: worktree, env: SCRIPT_ENV, timeout: 5000, signal: exec.signal,
-          });
-          branch = stdout.trim();
-          if (!branch) return { ok: false, error: '无法确认共享 worktree 的 Git 分支' };
-          if (branch === 'HEAD') branch = 'HEAD (detached)';
-        }
-        let prompt;
+        let fetched;
         if (issueId) {
-          let fetched;
           try {
-            fetched = await ghIssue(issueId, worktree, env, exec?.signal);
+            fetched = await ghIssue(issueId, mainCheckout, env, exec?.signal);
           } catch (error) {
             const hint = await issueOwnershipHint(root, repo, issueId, env, exec?.signal);
             return { ok: false, error: `${error?.message ?? error}${hint}` };
           }
+        }
+        tree = await prepare(owner, { issue: issueId, task, slug, branch: args.branch,
+          session: parent.session?.header?.id, source: 'work_assign',
+          share: share ? callerCwd : undefined, worktree: args.worktree });
+        const { worktree, branch } = tree;
+        let prompt;
+        if (issueId) {
           prompt = buildBrief({ repo, issue: issueId, title: fetched.title, body: fetched.body, worktree, branch, mainCheckout, instructions: args.instructions });
         } else {
           prompt = buildTaskBrief({ repo, task, worktree, branch, mainCheckout, shared: share, instructions: args.instructions });
         }
 
-        const wanted = args.name ?? (issueId ? `impl-${issueId}` : `task-${slug}`);
+        const wanted = args.name ?? (issueId ? `impl-${issueId}` : `task-${slug || 'resume'}`);
         const name = NAME_RE.test(wanted) ? wanted : undefined;
         // 深度以持久化的 session header 为准；agent.options 不一定带 subagentDepth。
         const callerDepth = parent?.session?.header?.delegationDepth ?? parent?.options?.subagentDepth ?? 0;
@@ -592,9 +580,16 @@ function workAssignTool(ctx, config) {
           ...(agentOptions ? { agentOptions } : {}),
           prompt: [{ type: 'text', text: prompt }],
         });
+        if (tree.release && activation.result) {
+          const release = tree.release;
+          tree.release = undefined;
+          void activation.result.then(release, release).catch(e => console.warn('工作树解锁失败', e.message));
+        }
         return { ok: true, name: activation.name, worktree, branch, sharedWorktree: share };
       } catch (error) {
-        return { ok: false, error: error?.message ?? String(error) };
+        return { ok: false, worktree: tree?.worktree, error: [tree?.worktree, error?.message ?? String(error)].filter(Boolean).join(': ') };
+      } finally {
+        await tree?.release?.();
       }
     },
   };

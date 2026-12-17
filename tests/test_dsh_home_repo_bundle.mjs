@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { gunzipSync } from 'node:zlib';
 
-const root = mkdtempSync(join(tmpdir(), 'homerepo-test-'));
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'homerepo-test-')));
 process.once('exit', () => rmSync(root, {recursive:true,force:true}));
 
 // Keep the global fixture distinct from every repository-local identity.
@@ -627,9 +627,11 @@ assert.equal(results[0].number, 9);
 const missingAccountResult = await accountIssues.execute({ ...issueArgs, homeIssue: '8', dryRun: true }, accountExec(cwdMissingAccount));
 assert.equal(missingAccountResult.ok, false);
 assert.match(missingAccountResult.error, /gh auth login required/);
-const task = { root: accountHome, repo: 'FixtureRepo', issue: '9', name: 'account-assignment' };
+const task = { root: accountHome, repo: 'FixtureRepo', issue: '9', slug: 'account', name: 'account-assignment' };
 const assignedAccount = await accountAssign.execute(task, accountExec(accountHome));
 assert.equal(assignedAccount.ok, true, assignedAccount.error);
+assert.equal(assignedAccount.worktree, join(accountHome, 'worktrees', 'FixtureRepo-account'));
+assert.equal(accountActivations[0].cwd, assignedAccount.worktree);
 assert.match(accountActivations[0].prompt[0].text, /Fixture body/);
 const wrongIssue = await accountAssign.execute({ ...task, issue: '404' }, accountExec(accountHome));
 assert.equal(wrongIssue.ok, false);

@@ -49,3 +49,9 @@ mkdir -p scripts templates docs/standards
 ## 下一步
 
 初始化完成后，使用 `home-repo-coordinate` skill 协调跨仓库 feature。
+
+在已有 Home Repo 根目录运行 `bash <插件目录>/skills/home-repo-init/scripts/init.sh --upgrade`。仅自动替换已知原版脚本。按输出合并自定义指引和模板，原有工作树不搬迁。手工创建使用 `bash scripts/new-worktree.sh Telegram-iOS 117 ton-wallet` 或 `bash scripts/new-worktree.sh Telegram-iOS - market --task '调整行情页'`。
+
+旧工作树缺少登记时，核实占用后执行 `bash scripts/new-worktree.sh <repo> <issue> --worktree <绝对路径> --plan <交付清单> --local-only`。清单须含 sessionId 和 tasks，唯一匹配 repo、issue、path、branch、head 才补录。无法确认时保留现场。历史内联任务用 `-` 和 `--task`。
+
+项目自行管理 Git Mirror、子模块、稀疏检出和编译缓存。插件不自动初始化全部依赖或执行构建。

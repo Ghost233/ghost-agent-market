@@ -32,7 +32,7 @@ Home Repo 是一个统一的 git 仓库，用于：
 把各成员仓库里的专有 skill 自动带进 catalog：
 
 - 扫描 `<子目录>/.dsh/skills/` 与 `<子目录>/.agents/skills/`（两者都收，.dsh 优先）
-- 跳过隐藏目录、`*.worktrees`、`node_modules`
+- 跳过隐藏目录、`worktrees`、`*.worktrees`、`node_modules`
 - 注册名为 `<仓库前缀>-<skill名>`，前缀由仓库目录名归一化得到：
   转小写、仅保留小写字母与连字符、合并连续连字符（不分词、不拆驼峰）。
   例：`GhostCodexSentinel/.agents/skills/deploy-release` → `ghostcodexsentinel-deploy-release`
@@ -138,3 +138,15 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 ## 许可
 
 MIT
+
+## 工作树管理（0.4.9）
+
+新建使用 `work_assign({repo, issue, slug})` 或 `work_assign({repo, task, slug})`。路径为 `worktrees/<repo>-<slug>/`。仓库名保留大小写，短名由 Agent 选取，匹配 `^[a-z0-9]+(-[a-z0-9]+)*$`，工单号可选。名称冲突由 Agent 换名。同一工单拆分独立任务时指定不同 branch。
+
+续接时传 `worktree` 绝对路径及原仓库和工单或原内联任务。跨会话、多候选时核对回执后显式指定。`shareWorktree: true` 只共享派单者所在的关联工作树，不能与 `worktree` 同传。执行占用或状态不明时先核实执行者，禁止直接删锁。核验、联编和清理使用回执中的绝对路径。跨会话重新 snapshot，原始起点不变。
+
+在已有 Home Repo 根目录运行 `bash <插件目录>/skills/home-repo-init/scripts/init.sh --upgrade`。仅自动替换已知原版脚本。按输出合并自定义指引和模板，原有工作树不搬迁。手工创建使用 `bash scripts/new-worktree.sh Telegram-iOS 117 ton-wallet` 或 `bash scripts/new-worktree.sh Telegram-iOS - market --task '调整行情页'`。
+
+旧工作树缺少登记时，核实占用后执行 `bash scripts/new-worktree.sh <repo> <issue> --worktree <绝对路径> --plan <交付清单> --local-only`。清单须含 sessionId 和 tasks，唯一匹配 repo、issue、path、branch、head 才补录。无法确认时保留现场。历史内联任务用 `-` 和 `--task`。
+
+项目自行管理 Git Mirror、子模块、稀疏检出和编译缓存。插件不自动初始化全部依赖或执行构建。

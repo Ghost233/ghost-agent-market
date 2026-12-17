@@ -141,11 +141,9 @@ async function main() {
   const root = await realpath(opts.root || process.cwd());
   const ctx = join(root, 'worktrees', '_ctx');
   const initialize = mode === 'snapshot' && opts['init-identity'] && opts.repo?.length;
-  if (initialize) {
-    for (const path of [join(root, 'worktrees'), ctx]) {
-      const info = await lstat(path).catch(missing);
-      if (info && !info.isDirectory()) throw new Error('快照目录必须位于 Home Repo 内的真实目录中');
-    }
+  for (const path of [join(root, 'worktrees'), ctx]) {
+    const info = await lstat(path).catch(missing);
+    if (info && !info.isDirectory()) throw new Error('快照目录必须位于 Home Repo 内的真实目录中');
   }
   const expected = new Set(await Promise.all((opts.expect ?? []).map((p) => realpath(p))));
   if (mode === 'check' && !expected.size)

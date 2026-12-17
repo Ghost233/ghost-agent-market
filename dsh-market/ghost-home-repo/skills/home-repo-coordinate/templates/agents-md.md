@@ -28,7 +28,7 @@
 ### 目录结构
 
 - 主 checkout：`<repo>/`，只用于参考，不给 agent 工作
-- Worktree：`worktrees/<repo>/<issue>-<slug>/`，agent 的工作区
+- Worktree：`worktrees/<repo>-<slug>/`，agent 的工作区
 
 ### 子代理权限
 
@@ -39,22 +39,15 @@
 
 权限：
 - 读写：只允许在这个 worktree 里
-- 只读：可以读其他仓库的主 checkout（../<repo>/），但不能改
-- 禁止：不要读其他仓库的 worktree（../worktrees/<repo>/）和 .agent-context.md
+- 只读：可以读其他仓库的主 checkout（使用派单提供的绝对路径），但不能改
+- 禁止：不要读其他仓库的 worktree及其任务上下文
 
 如果需要其他仓库的配合，在总 issue 里评论。
 ```
 
-### .agent-context.md 格式
+### 工作树续接
 
-每个 worktree 的 .agent-context.md 必须以这段开头：
-
-```markdown
-# 当前任务上下文
-
-**这个文件属于 <repo> 的 <task-name> 任务。**
-**如果你不是被分派到这个任务的 agent，请忽略这个文件。**
-```
+用派单回执的绝对路径续接。任务登记在 `worktrees/_ctx/`，由 Git 核实归属。禁止拆解目录名猜测任务或联编配对。
 
 ## 规范
 

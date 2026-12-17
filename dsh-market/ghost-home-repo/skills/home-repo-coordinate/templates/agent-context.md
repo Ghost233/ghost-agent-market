@@ -1,19 +1,7 @@
-# <repo>#<issue> — <issue 标题>
+# 工作树登记示例
 
-- repo: <repo>
-- issue: <issue>
-- branch: <branch>
-- worktree: <worktree 绝对路径>
-- main checkout（禁止写入）: <主 checkout 绝对路径>
-- created: <创建时间>
+```json
+{"repo":"Telegram-iOS","worktree":"/home/example/worktrees/Telegram-iOS-ton-wallet","branch":"issue/117-ton-wallet","baseSha":"<起始提交 SHA>","issue":"117","source":"work_assign","session":"<创建会话>"}
+```
 
-## issue 正文
-
-<gh issue view 的原文>
-
----
-
-这个文件由 `scripts/new-worktree.sh` 生成，写在 `worktrees/_ctx/` 下，**不在 worktree 里**。
-
-用途：给人看的任务卡，以及在 prompt 压缩后重建上下文。
-子代理不需要读它——同样的内容已经内联在派单 prompt 里了。
+由统一创建入口写入 `worktrees/_ctx/`。内联任务用 `task` 替代 `issue`，手动创建可没有会话信息。续接使用实际路径，核对 Git 主仓与分支，禁止从文件名推断任务。

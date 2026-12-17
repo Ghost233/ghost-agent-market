@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 检查当前批次 wrap-up JSON 是否满足自动清理条件。
 import { isDeepStrictEqual } from 'node:util';
-import { realpathSync, readFileSync } from 'node:fs';
+import { occupancyFile } from '../../home-repo-coordinate/scripts/worktree.mjs';
+import { realpathSync, readFileSync, existsSync } from 'node:fs';
 
 const [path, root, planPath] = process.argv.slice(2);
 if (!path || process.argv.length !== 5) {
@@ -47,6 +48,13 @@ const gatesValid =
 if (!gatesValid) {
   console.error('收尾检查报告过期、不完整或包含未知状态。');
   process.exit(2);
+}
+
+for (const { path } of report.tasks) {
+  if (path && existsSync(occupancyFile(report.root, existsSync(path) ? realpathSync(path) : path))) {
+    console.error(`工作树仍有执行占用，暂停清理: ${path}`);
+    process.exit(1);
+  }
 }
 
 const blocked = gateIds.filter((id) => report.gates[id].some((row) => row.sev !== 'OK'));
