@@ -137,7 +137,7 @@ const PR_DELIVERY_PROMPT = [
 function workVerifyTool(ctx = {}) {
   return {
     name: 'work_verify',
-    description: '核对本批改动边界。每波由根负责人做一次 snapshot，check 必须传回同批 baseline，并只核验本批预期 worktree 及其所属仓库的主检出：只读工作区状态、当前检出 HEAD 和文件内容变化，不扫描其他会话或其他分支。派单前用 mode=snapshot 记基线，派单后跑 check 验收；一波并行多个子代理时用 worktrees 数组一次传本批全部预期 worktree。',
+    description: '核对本批改动边界。每波由根负责人做一次 snapshot，check 必须传回同批 baseline，并只核验本批预期 worktree 及其所属仓库的主检出：只读工作区状态、当前检出 HEAD 和文件内容变化，不扫描其他会话或其他分支。按父仓 gitlink 检查子模块修改及指针，独立检出不单列为业务仓库。派单前用 mode=snapshot 记基线，派单后跑 check 验收；一波并行多个子代理时用 worktrees 数组一次传本批全部预期 worktree。',
     parameters: {
       type: 'object',
       properties: {
@@ -473,7 +473,7 @@ async function callerWorkdir(ctx, parent, signal) {
 function workAssignTool(ctx, config) {
   return {
     name: 'work_assign',
-    description: '派单给子代理，让它从指定 cwd 启动（cwd 注入），而不是从 home repo 启动。两种用法：issue 模式（抓仓库 issue 正文、建隔离 worktree）与 task 模式（内联任务文本，供第二层把子任务派给第三层）；task 模式可 shareWorktree 与派单者共用同一个 worktree。由根负责人每波统一记录一次基线，执行层直接回报工作树与证据。',
+    description: '派单给子代理，让它从指定 cwd 启动（cwd 注入），而不是从 home repo 启动。两种用法：issue 模式（抓仓库 issue 正文、建隔离 worktree）与 task 模式（内联任务文本，供第二层把子任务派给第三层）；task 模式可 shareWorktree 与派单者共用同一个 worktree。由根负责人每波统一记录一次基线，执行层直接回报工作树与证据。新建登记后执行可选 post-create，失败保留工作树且不派单，续接和共享均跳过。',
     parameters: {
       type: 'object',
       properties: {
@@ -502,6 +502,7 @@ function workAssignTool(ctx, config) {
           name: { type: 'string' },
           worktree: { type: 'string' },
           branch: { type: 'string' },
+          postCreate: { type: 'string' },
           sharedWorktree: { type: 'boolean' },
           error: { type: 'string' },
         },
@@ -509,7 +510,7 @@ function workAssignTool(ctx, config) {
       },
       render(_args, value) {
         return [{ type: 'text', text: value.ok
-          ? `已派单给子代理 ${value.name}\nworktree: ${value.worktree}\nbranch: ${value.branch}${value.sharedWorktree ? '\n（共享调用方的 worktree，未新建分支）' : ''}`
+          ? `已派单给子代理 ${value.name}\nworktree: ${value.worktree}\nbranch: ${value.branch}${value.postCreate ? '\npost-create OK' : ''}${value.sharedWorktree ? '\n（共享调用方的 worktree，未新建分支）' : ''}`
           : `派单失败: ${value.error}` }];
       },
     },
@@ -585,9 +586,9 @@ function workAssignTool(ctx, config) {
           tree.release = undefined;
           void activation.result.then(release, release).catch(e => console.warn('工作树解锁失败', e.message));
         }
-        return { ok: true, name: activation.name, worktree, branch, sharedWorktree: share };
+        return { ok: true, name: activation.name, worktree, branch, sharedWorktree: share, postCreate: tree.postCreate };
       } catch (error) {
-        return { ok: false, worktree: tree?.worktree, error: [tree?.worktree, error?.message ?? String(error)].filter(Boolean).join(': ') };
+        return { ok: false, worktree: tree?.worktree ?? error?.worktree, error: [tree?.worktree, error?.message ?? String(error)].filter(Boolean).join(': ') };
       } finally {
         await tree?.release?.();
       }

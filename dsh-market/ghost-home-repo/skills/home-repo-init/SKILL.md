@@ -55,3 +55,5 @@ mkdir -p scripts templates docs/standards
 旧工作树缺少登记时，核实占用后执行 `bash scripts/new-worktree.sh <repo> <issue> --worktree <绝对路径> --plan <交付清单> --local-only`。清单须含 sessionId 和 tasks，唯一匹配 repo、issue、path、branch、head 才补录。无法确认时保留现场。历史内联任务用 `-` 和 `--task`。
 
 项目自行管理 Git Mirror、子模块、稀疏检出和编译缓存。插件不自动初始化全部依赖或执行构建。
+
+可选 Hook 由 Home Repo 维护者在 `scripts/worktree-hooks.json` 按仓库指定，配置与上下文见插件 README。新建登记后执行 `post-create`，失败保留登记和工作树，先修复再按绝对路径续接。续接和共享不重复运行。回收走 `home-repo-cleanup-worktrees`，禁止绕过 `pre-remove`。

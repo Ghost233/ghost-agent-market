@@ -177,8 +177,10 @@ bash scripts/verify-boundaries.sh check --root <home> --baseline <baseline> --ex
 
 **work_verify 报「基线未包含相关仓库主检出」**：`snapshot` 的 `repos` 漏了该仓库。未派单时重新做快照；已派单后保留证据并人工复核，不能用事后快照证明先前改动。
 
-## 工作树管理（0.4.9）
+## 工作树管理（0.5.1）
 
 新建使用 `work_assign({repo, issue, slug})` 或 `work_assign({repo, task, slug})`。路径为 `worktrees/<repo>-<slug>/`。仓库名保留大小写，短名由 Agent 选取，匹配 `^[a-z0-9]+(-[a-z0-9]+)*$`，工单号可选。名称冲突由 Agent 换名。同一工单拆分独立任务时指定不同 branch。
 
 续接时传 `worktree` 绝对路径及原仓库和工单或原内联任务。跨会话、多候选时核对回执后显式指定。`shareWorktree: true` 只共享派单者所在的关联工作树，不能与 `worktree` 同传。执行占用或状态不明时先核实执行者，禁止直接删锁。核验、联编和清理使用回执中的绝对路径。跨会话重新 snapshot，原始起点不变。
+
+可选 Hook 由 Home Repo 维护者在 `scripts/worktree-hooks.json` 按仓库指定，配置与上下文见插件 README。新建登记后执行 `post-create`，失败保留登记和工作树，先修复再按绝对路径续接。续接和共享不重复运行。回收走 `home-repo-cleanup-worktrees`，禁止绕过 `pre-remove`。

@@ -10,7 +10,7 @@ for path in scripts templates AGENTS.md .gitignore .dsh-home-repo; do
   [[ ! -L "$path" ]] || { echo "保留符号链接，停止安装: $path" >&2; exit 2; }
 done
 files=(new-worktree.sh new-worktree.mjs worktree.mjs verify-boundaries.sh verify-boundaries.mjs managed-process.mjs initialize-local-git.py configure_local_git.py)
-# 仅升级已知的 0.4.8 / 0.4.9 原版脚本。自定义内容整组保留，避免混用两版。
+# 仅升级已知的 0.4.8 至 0.5.0 原版脚本。自定义内容整组保留，避免混用两版。
 for file in "${files[@]}"; do
   dst="scripts/$file"
   [[ ! -L "$dst" ]] || { echo "保留链接: $dst" >&2; exit 2; }
@@ -18,6 +18,9 @@ for file in "${files[@]}"; do
   cmp -s "$source_dir/scripts/$file" "$dst" && continue
   digest=$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$dst")
   case "${1:-}:$file:$digest" in
+    --upgrade:worktree.mjs:7afe5241aec9d7d69f1ac3c7e87a2530d7c9a117082534fdc22a5089b6b59a56|\
+    --upgrade:new-worktree.mjs:08a7ecdf226637cf5f91ba7bc31ed4e52654eabb9efadba504c94d1d2cfcf6db|\
+    --upgrade:verify-boundaries.mjs:4382ad27f0715eba65b95540629946036861f890549330596c2808c342d5987b|\
     --upgrade:new-worktree.mjs:e768d8d75408540d94a25001b8404e0d577b24ba06a93edb544eabd0fbafd5a9|\
     --upgrade:verify-boundaries.mjs:1980d6bca322d7d61195eaf1108d8837c8c011163bd792eee5730a2f9ba8d4fc|\
     --upgrade:verify-boundaries.mjs:79947ec1b8daedc396ba2fcc0adcb8f7fc39c4455d5710ed7e16231adb541419) ;;

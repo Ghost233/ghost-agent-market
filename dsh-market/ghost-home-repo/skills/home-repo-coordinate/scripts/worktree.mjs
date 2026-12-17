@@ -101,6 +101,39 @@ async function register(file, record, signal) {
   try { await link(pending, file); } finally { await unlink(pending); }
 }
 
+// Only the Home Repo owns the configuration and executable. Never search the task checkout.
+async function hook(owner, event, record) {
+  const { root, main, repo, signal } = owner;
+  const scripts = join(root, 'scripts');
+  const file = join(scripts, 'worktree-hooks.json');
+  try {
+    const entry = await stat(file);
+    if (!entry) return;
+    if (!entry.isFile() || !(await stat(join(root, '.git')))?.isDirectory() ||
+        !(await stat(join(root, '.dsh-home-repo')))?.isFile() || await directory(scripts) !== scripts)
+      throw new Error(`需要 Home Repo 主检出中的普通配置文件: ${file}`);
+    const config = JSON.parse(await readFile(file, 'utf8'));
+    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`配置无效: ${file}`);
+    const settings = Object.hasOwn(config, repo) ? config[repo] : {};
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
+        Object.keys(settings).some(k => !['post-create', 'pre-remove', 'timeoutMs'].includes(k)))
+      throw new Error(`配置无效: ${file} (${repo})`);
+    if (!Object.hasOwn(settings, event)) return;
+    const name = settings[event], timeout = settings.timeoutMs ?? 120000;
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 2147483647) throw new Error('timeoutMs 无效');
+    if (typeof name !== 'string' || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(name)) throw new Error('需要 scripts 下的文件名');
+    const executable = join(scripts, name);
+    if (!(await stat(executable))?.isFile()) throw new Error(`脚本不存在或为链接: ${executable}`);
+    const { worktree, branch, baseSha, issue, task } = record;
+    const context = { root, repo, main, worktree, branch, baseSha, issue, task };
+    await run(executable, [event], { cwd: root, signal, timeout,
+      env: { ...process.env, HOME_REPO_CONTEXT: JSON.stringify(context) } });
+    return 'ok';
+  } catch (error) {
+    throw Object.assign(new Error(`${event} 失败，保留现场 ${record.worktree}: ${error.message}`), { worktree: record.worktree });
+  }
+}
+
 export async function prepare(owner, options) {
   const { root, main, repo, git, signal } = owner;
   const { issue, task, slug, branch, session, source, share, worktree } = options;
@@ -146,14 +179,55 @@ export async function prepare(owner, options) {
     const ref = branch || (issue ? `issue/${issue}-${slug}` : `task/${slug}`);
     if (await git('check-ref-format', '--branch', ref) !== ref) throw new Error('无效分支名称');
     const baseSha = await git('rev-parse', '--verify', 'HEAD^{commit}');
-    await git('worktree', 'add', '-b', ref, '--', dir, baseSha);
+    await git('-c', 'submodule.recurse=false', 'worktree', 'add', '-b', ref, '--', dir, baseSha);
+    let record;
     try {
       const tree = await registered(owner, dir);
       if (tree.branch !== ref) throw new Error('实际分支与请求不符');
-      const record = { repo, ...tree, baseSha, issue: issue || undefined, task: issue ? undefined : task, source, session };
+      record = { repo, ...tree, baseSha, issue: issue || undefined, task: issue ? undefined : task, source, session };
       await register(file, record, signal);
-      return { ...tree, release };
     } catch (e) { throw new Error(`已创建，登记未完成，保留现场 ${dir}: ${e.message}`); }
+    const postCreate = await hook(owner, 'post-create', record);
+    return { worktree: record.worktree, branch: record.branch, release, postCreate };
   } catch (e) { await release?.(); throw e; }
   finally { await unlock(); }
+}
+
+// Called only after check-gates has matched the fresh report to this session's plan.
+export async function removeWorktree(root, task, session, checkedAt, signal) {
+  const { repo, path, head, branch, base } = task;
+  const owner = await repository(root, repo, signal);
+  const { git, main } = owner;
+  if (await directory(path) !== path || branch === base || branch === 'HEAD (detached)')
+    throw new Error(`不能清理此路径或分支: ${path}`);
+  const ctx = await directory(join(await directory(join(owner.root, 'worktrees'), true), '_ctx'), true);
+  const release = await lock(ctx, pathKey(path), session);
+  try {
+    async function check() {
+      const tree = await registered(owner, path);
+      if (tree.branch !== branch || await git('-C', path, 'rev-parse', 'HEAD') !== head ||
+          await git('-C', path, 'symbolic-ref', 'HEAD') !== `refs/heads/${branch}`)
+        throw new Error('分支或 HEAD 与交付记录不符');
+      const admin = await git('-C', path, 'rev-parse', '--absolute-git-dir');
+      if (await stat(join(admin, 'locked'))) throw new Error('Git 工作树锁定');
+      const local = await git('rev-parse', '--verify', `refs/heads/${base}`);
+      if (local !== await git('rev-parse', '--verify', `refs/remotes/origin/${base}`))
+        throw new Error('本地基线与远端跟踪引用不一致');
+      await git('merge-base', '--is-ancestor', head, local);
+      if (await git('-C', path, 'status', '--porcelain', '-z', '--untracked-files=all', '--ignore-submodules=none'))
+        throw new Error('工作树或子模块有未交付修改');
+      if (Date.now() - checkedAt > 15 * 60 * 1000) throw new Error('报告过期');
+    }
+    await check();
+    const rows = await records(ctx, main, repo);
+    const row = select(rows.filter(r => r.issue || r.task), { worktree: path, verify: true });
+    if (row && (row.branch !== branch || (row.issue && row.issue !== String(task.issue))))
+      throw new Error('任务登记与清单不符');
+    const preRemove = await hook(owner, 'pre-remove', { worktree: path, branch, issue: String(task.issue),
+      task: row?.task, baseSha: row?.baseSha ?? task.baseSha ?? null });
+    if (preRemove) await check();
+    await git('worktree', 'remove', '--', path);
+    if (await stat(path)) throw new Error(`移除后路径仍存在: ${path}`);
+    return { removed: path, preRemove: preRemove ?? 'skipped' };
+  } finally { await release(); }
 }

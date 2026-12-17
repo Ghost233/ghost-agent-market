@@ -25,7 +25,7 @@ async function main() {
   try {
     console.log([`# ${repo} ${issue ? '#' + issue : '内联任务'}`, `worktree: ${tree.worktree}`,
       `branch: ${tree.branch}`, `main checkout（只读）: ${owner.main}`,
-      '只在自己的工作树内写入，跨仓需求报告负责人。', body].join('\n'));
+      ...(tree.postCreate ? ['post-create OK'] : []), '只在自己的工作树内写入，跨仓需求报告负责人。', body].join('\n'));
   } finally { await tree.release(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 2; });

@@ -104,7 +104,7 @@ async function fingerprint(dir, root, managed) {
       hash.update(content.digest());
     }
   }
-  const args = ['status', '--porcelain=v2', '--branch', '--no-ahead-behind', '-z', '--untracked-files=all'];
+  const args = ['status', '--porcelain=v2', '--branch', '--no-ahead-behind', '-z', '--untracked-files=all', '--ignore-submodules=none'];
   if (dir === root) args.push('--', '.', ':(exclude)worktrees/_ctx');
   await git(dir, args, async (stream) => {
     let tail = '';

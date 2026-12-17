@@ -139,7 +139,7 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 
 MIT
 
-## 工作树管理（0.4.9）
+## 工作树管理（0.5.1）
 
 新建使用 `work_assign({repo, issue, slug})` 或 `work_assign({repo, task, slug})`。路径为 `worktrees/<repo>-<slug>/`。仓库名保留大小写，短名由 Agent 选取，匹配 `^[a-z0-9]+(-[a-z0-9]+)*$`，工单号可选。名称冲突由 Agent 换名。同一工单拆分独立任务时指定不同 branch。
 
@@ -150,3 +150,25 @@ MIT
 旧工作树缺少登记时，核实占用后执行 `bash scripts/new-worktree.sh <repo> <issue> --worktree <绝对路径> --plan <交付清单> --local-only`。清单须含 sessionId 和 tasks，唯一匹配 repo、issue、path、branch、head 才补录。无法确认时保留现场。历史内联任务用 `-` 和 `--task`。
 
 项目自行管理 Git Mirror、子模块、稀疏检出和编译缓存。插件不自动初始化全部依赖或执行构建。
+
+### 可选的工作树 Hook
+
+默认不运行脚本，不递归初始化子模块，不下载依赖或编译。需要时由项目维护者在带有 `.dsh-home-repo` 标记的 Home Repo 主检出创建 `scripts/worktree-hooks.json`，按业务仓库目录名精确匹配。两个事件可单独配置。
+
+```json
+{
+  "app": {
+    "post-create": "prepare.sh",
+    "pre-remove": "release.sh",
+    "timeoutMs": 120000
+  }
+}
+```
+
+脚本放在同一 `scripts/` 下，使用普通可执行文件和解释器声明。文件名只用 ASCII 字母、数字、下划线、连字符和非首位的点。目录、配置和脚本不能用符号链接。脚本以 Home Repo 为当前目录，首个参数为事件名。仅选择已审阅的脚本，不从任务分支加载代码。脚本继承启动进程环境，应避免输出敏感信息。
+
+从 `HOME_REPO_CONTEXT` 解析 JSON，`root`、`main`、`worktree` 是 Home Repo、主检出和当前工作树的绝对路径。`repo` 为仓库名，`branch` 为分支，`baseSha` 为创建起点，`issue` 为工单号字符串，内联任务提供 `task` 正文。历史登记缺起点时可在交付清单补充已核实的 `baseSha`，否则传 `null`。不要把上下文拼成命令。
+
+- `post-create` 在新建并登记后、派单前执行。项目可设置稀疏检出、准备依赖。失败时保留路径和登记，不启动代理。先按错误修复现场，再以原任务和绝对路径续接。续接、历史补录和共享均跳过创建脚本。
+- `pre-remove` 仅在清理技能完成交付、归属、资源与授权检查后由 `check-gates.mjs` 的 `--remove` 模式调用。项目核对子模块修改、独立提交、归属及引用保护，安全移出依赖副本并还原空目录。重复执行时识别已经移出的副本。插件复核分支、HEAD、合并状态和父仓干净状态后执行普通移除。
+- 退出码 0 表示成功。失败原因写入标准错误。默认每次 120000 毫秒，受入口总时限和取消信号约束。权限错误、超时、执行失败或复核失败时停止该树回收。保留已发生的变化，修复后重新检查再试。项目负责管理镜像、依赖和缓存。

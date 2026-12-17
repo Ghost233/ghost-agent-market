@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // 检查当前批次 wrap-up JSON 是否满足自动清理条件。
 import { isDeepStrictEqual } from 'node:util';
-import { occupancyFile } from '../../home-repo-coordinate/scripts/worktree.mjs';
+import { cliSignal } from '../../home-repo-coordinate/scripts/managed-process.mjs';
+import { occupancyFile, removeWorktree } from '../../home-repo-coordinate/scripts/worktree.mjs';
 import { realpathSync, readFileSync, existsSync } from 'node:fs';
 
-const [path, root, planPath] = process.argv.slice(2);
-if (!path || process.argv.length !== 5) {
-  console.error('用法: node check-gates.mjs <报告> <根目录> <会话清单>');
+const [path, root, planPath, action, target] = process.argv.slice(2);
+if (!path || (process.argv.length !== 5 && !(process.argv.length === 7 && action === '--remove' && target))) {
+  console.error('用法: node check-gates.mjs <报告> <根目录> <会话清单> [--remove <绝对路径>]');
   process.exit(2);
 }
 
@@ -62,4 +63,15 @@ if (blocked.length) {
   console.log(JSON.stringify({ ready: false, blockedGates: blocked }));
   process.exit(1);
 }
-console.log(JSON.stringify({ ready: true }));
+if (!action) {
+  console.log(JSON.stringify({ ready: true }));
+} else {
+  try {
+    const matches = report.tasks.filter(task => task.path === target);
+    if (matches.length !== 1) throw new Error('清单中没有唯一匹配路径');
+    console.log(JSON.stringify(await removeWorktree(report.root, matches[0], plan.sessionId, report.checkedAt, cliSignal())));
+  } catch (error) {
+    console.error(`停止清理 ${target}: ${error.message}`);
+    process.exitCode = 1;
+  }
+}
