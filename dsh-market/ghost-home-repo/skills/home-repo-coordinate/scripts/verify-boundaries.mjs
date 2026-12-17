@@ -21,42 +21,42 @@ const missing = (error) => {
   return null;
 };
 
-async function workspaces(root) {
-  const repos = [];
-  if (await lstat(join(root, '.git')).catch(missing)) repos.push(root);
-  for (const entry of await readdir(root, { withFileTypes: true })) {
-    signal.throwIfAborted();
-    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-    const dir = join(root, entry.name);
-    if (!(await lstat(join(dir, '.git')).catch((e) => (e.code === 'ENOTDIR' ? null : missing(e))))) continue;
-    repos.push(dir);
-  }
-  const mains = new Set();
-  const all = new Set();
-  for (const dir of repos) {
-    const main = await realpath(dir);
-    mains.add(main);
-    all.add(main);
-    const { stdout } = await git(dir, ['worktree', 'list', '--porcelain', '-z']).catch((e) => {
-      throw new Error(`${dir}: ${e.message}`);
-    });
-    if (!stdout.startsWith('worktree ') || !stdout.endsWith('\0\0'))
-      throw new Error(`invalid worktree list: ${dir}`);
-    for (const field of stdout.split('\0')) {
-      if (!field.startsWith('worktree ')) continue;
-      const path = await realpath(field.slice(9));
-      await lstat(join(path, '.git'));
-      all.add(path);
+async function snapshotMains(root, names) {
+  if (names?.length) {
+    const targets = [];
+    for (const name of new Set(names)) {
+      if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\'))
+        throw new Error(`invalid repo name: ${name}`);
+      const dir = join(root, name);
+      if (!(await lstat(dir).catch(missing))?.isDirectory() || !(await lstat(join(dir, '.git')).catch(missing))?.isDirectory())
+        throw new Error(`not a main checkout under root: ${name}`);
+      targets.push(await realpath(dir));
     }
+    return targets.sort();
   }
-  return { mains: [...mains].sort(), all: [...all].sort() };
+  const mains = [];
+  if (await lstat(join(root, '.git')).catch(missing)) mains.push(root);
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = join(root, entry.name);
+    if ((await lstat(join(dir, '.git')).catch(missing))?.isDirectory()) mains.push(dir);
+  }
+  if (!mains.length) throw new Error('no workspaces');
+  return mains.sort();
 }
 
+// Resolve only the requested checkout. Verify the Git backlink without listing sibling worktrees.
 async function mainCheckoutOf(dir) {
-  const { stdout } = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  const common = await realpath(stdout.trim());
-  if (basename(common) !== '.git') return null;
-  return realpath(dirname(common));
+  const marker = join(dir, '.git');
+  const info = await lstat(marker);
+  const { stdout } = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir', '--absolute-git-dir']);
+  const [commonPath, adminPath] = stdout.trimEnd().split('\n');
+  const common = await realpath(commonPath);
+  const admin = await realpath(adminPath);
+  if (basename(common) === '.git' && (info.isDirectory() ? admin === common && common === marker :
+      info.isFile() && dirname(admin) === join(common, 'worktrees') &&
+      await realpath((await readFile(join(admin, 'gitdir'), 'utf8')).trimEnd()) === marker)) return dirname(common);
+  throw new Error(`unmanaged workspace: ${dir}`);
 }
 
 async function fingerprint(dir, root, managed) {
@@ -198,50 +198,21 @@ async function main() {
         if (result.code !== 0) throw new Error(result.stderr.trim() || '本地 Git 账号初始化失败');
       }
     }
-    const { mains, all } = await workspaces(root);
-    if (!all.length) throw new Error('no workspaces');
-    const managed = new Set(all);
-    const mainSet = new Set(mains);
-    for (const dir of expected) if (!managed.has(dir)) throw new Error(`unmanaged workspace: ${dir}`);
-
     let targets;
-    let relatedMains = new Set();
+    const relatedMains = new Set();
     if (mode === 'snapshot') {
-      if (opts.repo?.length) {
-        targets = [];
-        for (const name of new Set(opts.repo)) {
-          if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\'))
-            throw new Error(`invalid repo name: ${name}`);
-          const dir = await realpath(join(root, name)).catch(() => {
-            throw new Error(`unknown repo: ${name}`);
-          });
-          if (!mainSet.has(dir)) throw new Error(`not a main checkout under root: ${name}`);
-          targets.push(dir);
-          relatedMains.add(dir);
-        }
-      } else {
-        // 手工调用未给 repos 时只记录主检出，仍不扫描任何关联工作树。
-        targets = mains;
-        relatedMains = new Set(mains);
-      }
-      targets.sort();
+      targets = await snapshotMains(root, opts.repo);
+      for (const dir of targets) relatedMains.add(dir);
     } else {
       for (const dir of expected) {
-        if (mainSet.has(dir)) {
-          relatedMains.add(dir);
-          continue;
-        }
         const main = await mainCheckoutOf(dir);
-        if (!main || !mainSet.has(main))
-          throw new Error(`cannot resolve main checkout for expected worktree: ${dir}`);
-        relatedMains.add(main);
-      }
-      for (const main of relatedMains) {
+        if (main !== root && dirname(main) !== root) throw new Error(`unmanaged workspace: ${dir}`);
         if (!previous.has(main)) throw new Error(`基线未包含相关仓库主检出: ${main}`);
+        relatedMains.add(main);
       }
       targets = [...new Set([...expected, ...relatedMains])].sort();
     }
-
+    const managed = new Set(targets);
     const rows = [],
       report = [];
     let next = 0,

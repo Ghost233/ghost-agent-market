@@ -21,6 +21,24 @@ try {
   git('worktree', 'add', '--quiet', '--detach', tree);
   const created = await run({ baseline: early.baseline, worktree: tree });
   assert.ok(created.ok, created.report);
+  // A deleted checkout must not block another task, even in the same repository.
+  const gone = join(root, 'worktrees', 'stale');
+  git('worktree', 'add', '--quiet', '--detach', gone);
+  rmSync(gone, { recursive: true });
+  const stale = git('worktree', 'list', '--porcelain');
+  const scoped = await run({ mode: 'snapshot', repos: ['fixture'] });
+  assert.ok(scoped.ok, scoped.report);
+  assert.equal((await run({ baseline: scoped.baseline, worktree: tree })).exitCode, 0);
+  assert.equal((await run({ baseline: scoped.baseline, worktree: gone })).exitCode, 2);
+  assert.equal((await run({ baseline: scoped.baseline, worktree: join(repo, '.git') })).exitCode, 2);
+  assert.deepEqual(git('worktree', 'list', '--porcelain'), stale);
+  const unrelated = join(root, 'unrelated');
+  mkdirSync(join(unrelated, '.git'), { recursive: true });
+  const isolated = await run({ mode: 'snapshot', repos: ['fixture'] });
+  assert.ok(isolated.ok, isolated.report);
+  assert.equal((await run({ baseline: isolated.baseline, worktree: tree })).exitCode, 0);
+  assert.equal((await run({ mode: 'snapshot', repos: ['unrelated'] })).exitCode, 2);
+  rmSync(unrelated, { recursive: true });
   const file = join(repo, '中文 \n\t.txt');
   writeFileSync(file, 'a');
   const a = await run({ mode: 'snapshot' });
