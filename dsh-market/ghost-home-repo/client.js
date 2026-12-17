@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
     const SEP = '\u001f';
     const TIERS = [2, 3];
 
-    const row = { display: 'grid', gridTemplateColumns: '11rem 1fr', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem' };
+    const row = { display: 'grid', gridTemplateColumns: 'min(44%, 11rem) minmax(0, 1fr)', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem' };
     const labelStyle = { fontSize: '0.85rem', opacity: 0.8 };
     const control = { padding: '0.35rem 0.5rem', borderRadius: 6, border: '1px solid currentColor', background: 'transparent', color: 'inherit', font: 'inherit', minWidth: 0, width: '100%' };
     const button = { padding: '0.35rem 0.9rem', borderRadius: 6, border: '1px solid currentColor', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
     // 列表行只要一句说明，完整表单留给详情页。
     function Card({ scope, remote, view }) {
       if (view === 'summary') {
-        return h('span', null, '为第二层 / 第三层绑定模型，并按需开启模式提示。');
+        return h('span', null, '为第二层 / 第三层绑定模型和推理强度，并按需开启模式提示。');
       }
       return CardDetail({ scope, remote });
     }
@@ -50,6 +50,7 @@ window.__ModuleLoader__.load({
                 for (const model of group.models || []) {
                   flat.push({
                     key: group.id + SEP + model.id,
+                    reasoning: model.reasoning,
                     label: (group.name || group.id) + ' · ' + (model.name || model.id),
                   });
                 }
@@ -91,6 +92,7 @@ window.__ModuleLoader__.load({
           ...drafts,
           ['tier' + tier + 'Provider']: provider,
           ['tier' + tier + 'Model']: model,
+          ['tier' + tier + 'ReasoningEffort']: '',
         });
       };
 
@@ -118,32 +120,44 @@ window.__ModuleLoader__.load({
         ? drafts.announceMode === true
         : value.announceMode === true;
 
-      const renderSelect = (tier) => {
+      const renderTier = (tier) => {
+        const level = tier === 2 ? '第二层' : '第三层';
         const key = currentKey(tier);
-        const known = options.some((option) => option.key === key);
-        const children = [h('option', { key: '', value: '' }, '继承父会话')];
-        if (key && !known) {
-          children.push(h('option', { key: '__saved', value: key }, '（当前已保存）' + key.split(SEP).join(' / ')));
-        }
-        for (const option of options) {
-          children.push(h('option', { key: option.key, value: option.key }, option.label));
-        }
-        return h('select', {
-          style: control,
-          value: key,
-          disabled: !snap.writable || saving || catalogState !== 'ready',
-          onChange: (event) => choose(tier, event.target.value),
-        }, children);
+        const selected = options.find(option => option.key === key);
+        const field = 'tier' + tier + 'ReasoningEffort';
+        const effort = fieldOf(field);
+        const reasoning = selected?.reasoning;
+        const efforts = reasoning?.efforts ?? [];
+        const unavailable = effort && !efforts.some(item => item.id === effort);
+        const modelOptions = [h('option', { key: '', value: '' }, '继承父会话')];
+        if (key && !selected) modelOptions.push(h('option', { key, value: key }, '（当前已保存）' + key.split(SEP).join(' / ')));
+        const disabled = !snap.writable || saving || catalogState !== 'ready';
+        return h('div', { key: tier, style: { marginBottom: '1rem' } },
+          h('label', { style: row },
+            h('span', { style: labelStyle }, tier === 2 ? '第二层（执行负责人）' : '第三层（实际执行）'),
+            h('select', { 'aria-label': level + '模型', style: control, value: key, disabled,
+              onChange: event => choose(tier, event.target.value),
+            }, modelOptions, options.map(option => h('option', { key: option.key, value: option.key }, option.label))),
+          ),
+          key && (efforts.length || effort) ? h('label', { style: row },
+            h('span', { style: labelStyle }, '推理强度'),
+            h('select', { 'aria-label': level + '推理强度', style: control, value: effort, disabled: disabled || !selected,
+              onChange: event => setDrafts({ ...drafts, [field]: event.target.value }),
+            },
+              h('option', { value: '' }, '自动'),
+              unavailable ? h('option', { value: effort, disabled: true }, (selected ? '已不可用，请重选 · ' : '已保存 · ') + effort) : null,
+              efforts.map(item => h('option', { key: item.id, value: item.id, title: item.description },
+                (item.name || item.id) + (item.id === reasoning.defaultEffort ? '（模型默认）' : ''))),
+            ),
+          ) : null,
+        );
       };
 
       return h('section', { style: { padding: '0 0 1rem' } },
         h('p', { style: { margin: '0 0 0.9rem', fontSize: '0.82rem', opacity: 0.7, lineHeight: 1.5 } },
           '第一层用你会话里选的模型。这里只配第二层（执行负责人）和第三层（实际执行）。',
-          '选“继承父会话”表示不绑定；绑定后子代理不能自己指定模型。'),
-        ...TIERS.map((tier) => h('div', { key: tier, style: row },
-          h('span', { style: labelStyle }, tier === 2 ? '第二层（执行负责人）' : '第三层（实际执行）'),
-          renderSelect(tier),
-        )),
+          '支持调节的模型会显示推理强度。选“自动”时，同模型沿用父会话强度，换模型后使用模型默认值。'),
+        ...TIERS.map(renderTier),
         h('div', { style: { ...row, marginTop: '0.9rem', alignItems: 'start' } },
           h('span', { style: labelStyle }, '模式提示'),
           h('label', { style: { display: 'flex', gap: '0.5rem', alignItems: 'flex-start', fontSize: '0.85rem', lineHeight: 1.5 } },

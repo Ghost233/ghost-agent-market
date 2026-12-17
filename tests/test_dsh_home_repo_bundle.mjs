@@ -356,15 +356,16 @@ writeFileSync(join(wtB, 'b.txt'), 'B\n');
 // 只核验本批预期 worktree：其他会话的 worktree 不进范围，也不算 CROSS
 report = await verify.execute({ mode: 'check', root, baseline, worktree: wtA }, shellExec);
 assert.equal(report.ok, true, '其他会话的 worktree 有改动也不影响本批: ' + report.report);
-assert.ok(report.report.includes('[EXPECT]') && report.report.includes('1-a'), '本批预期 worktree 仍被核验');
+assert.ok(report.report.includes('[EXPECT]') && report.report.includes(wtA), '本批预期 worktree 仍被核验');
 assert.ok(!report.report.includes('CROSS'), '其他会话的 worktree 不算越界');
-assert.ok(!report.report.includes('2-b'), '核验报告不包含其他会话的 worktree');
+assert.ok(!report.report.includes(wtB), '核验报告不包含其他会话的 worktree');
 
 // 传数组：本批两个预期 worktree 都纳入核验
 report = await verify.execute({ mode: 'check', root, baseline, worktrees: [wtA, wtB] }, shellExec);
 assert.equal(report.ok, true, '多 worktree 核验通过: ' + report.report);
 assert.ok(!report.report.includes('CROSS'), '没有越界项');
 assert.equal((report.report.match(/\[EXPECT\]/g) ?? []).length, 2, '两个 worktree 都是 EXPECT');
+assert.ok(report.report.includes(wtA) && report.report.includes(wtB));
 
 // 相关仓库的主检出仍属于本批边界：改动它必须报 CROSS
 writeFileSync(join(repoDir, 'main-checkout-leak.txt'), 'leak\n');
@@ -484,6 +485,77 @@ assert.deepEqual(wdActivations[0].agentOptions, { provider: 'p3', model: 'm3' },
 const wdRootExec = { agent: { session: { header: { cwd: root, delegationDepth: 0 } } } };
 assigned = await wdTool.execute({ repo: 'GhostNexus', task: 'x', shareWorktree: true, root }, wdRootExec);
 assert.equal(assigned.ok, false, '根会话即使 header.cwd 与 workingDirectory 同值也不能共享');
+
+// ---------- work_assign：分层推理强度（reasoningEffort） ----------
+function recordingAssign(config) {
+  const calls = [];
+  const tool = workAssignTool(
+    {
+      get: (name) => (name === 'subagents'
+        ? { startActivation: async (opts) => { calls.push(opts); return { name: opts.name ?? 'child' }; } }
+        : name === 'workingDirectory'
+          ? { ensure: async (owner) => (owner === realL2 ? l2dir : root) }
+          : undefined),
+    },
+    { activation: 'always', ...config },
+  );
+  const lastOptions = () => calls[calls.length - 1]?.agentOptions;
+  const dispatchL2 = (slug, extra = {}) => tool.execute({ repo: 'GhostNexus', task: `L2 ${slug}`, slug, root, ...extra }, rootExec);
+  const dispatchL3 = (extra = {}) => tool.execute({ repo: 'GhostNexus', task: 'L3 任务', shareWorktree: true, root, ...extra }, { agent: realL2 });
+  return { lastOptions, dispatchL2, dispatchL3 };
+}
+
+const tierEffort = recordingAssign({
+  tier2Provider: 'p2', tier2Model: 'm2', tier2ReasoningEffort: 'deep',
+  tier3Provider: 'p3', tier3Model: 'm3', tier3ReasoningEffort: 'max',
+});
+let effortAssign = await tierEffort.dispatchL2('bound-l2');
+assert.equal(effortAssign.ok, true, '根会话能派第二层任务: ' + JSON.stringify(effortAssign));
+assert.deepEqual(tierEffort.lastOptions(), { provider: 'p2', model: 'm2', reasoningEffort: 'deep' }, '第二层读取 tier2ReasoningEffort 并传给 agentOptions');
+effortAssign = await tierEffort.dispatchL3();
+assert.equal(effortAssign.ok, true, '第二层能派第三层任务: ' + JSON.stringify(effortAssign));
+assert.deepEqual(tierEffort.lastOptions(), { provider: 'p3', model: 'm3', reasoningEffort: 'max' }, '第三层读取 tier3ReasoningEffort 并传给 agentOptions');
+
+// 旧配置没有推理强度字段时保持 { provider, model }，不补 undefined 或空串。
+const legacyEffort = recordingAssign({ tier2Provider: 'p2', tier2Model: 'm2', tier3Provider: 'p3', tier3Model: 'm3' });
+assert.equal((await legacyEffort.dispatchL2('legacy-l2')).ok, true);
+assert.deepEqual(legacyEffort.lastOptions(), { provider: 'p2', model: 'm2' }, '旧配置第二层省略 reasoningEffort');
+assert.equal((await legacyEffort.dispatchL3()).ok, true);
+assert.deepEqual(legacyEffort.lastOptions(), { provider: 'p3', model: 'm3' }, '旧配置第三层省略 reasoningEffort');
+
+// 设置页保存的是 volatile 配置：清空强度交给宿主自动选择；解除模型绑定则整层继承父会话。
+const liveTier = {
+  tier2Provider: 'p2', tier2Model: 'm2', tier2ReasoningEffort: 'deep',
+  tier3Provider: 'p3', tier3Model: 'm3', tier3ReasoningEffort: 'max',
+};
+const liveEffort = recordingAssign(Object.fromEntries(
+  Object.keys(liveTier).map((key) => [key, { get: () => liveTier[key] }]),
+));
+liveTier.tier2ReasoningEffort = '';
+liveTier.tier3ReasoningEffort = '';
+assert.equal((await liveEffort.dispatchL2('cleared-l2')).ok, true);
+assert.deepEqual(liveEffort.lastOptions(), { provider: 'p2', model: 'm2' }, '清空第二层推理强度后省略 reasoningEffort');
+assert.equal((await liveEffort.dispatchL3()).ok, true);
+assert.deepEqual(liveEffort.lastOptions(), { provider: 'p3', model: 'm3' }, '清空第三层推理强度后省略 reasoningEffort');
+
+liveTier.tier2Provider = '';
+liveTier.tier2Model = '';
+liveTier.tier3Provider = '';
+liveTier.tier3Model = '';
+liveTier.tier3ReasoningEffort = 'max'; // 解除模型绑定后即使残留强度也不下发
+assert.equal((await liveEffort.dispatchL2('unbound-l2')).ok, true);
+assert.equal(liveEffort.lastOptions(), undefined, '第二层解除模型绑定后继承父会话，不带 agentOptions');
+assert.equal((await liveEffort.dispatchL3()).ok, true);
+assert.equal(liveEffort.lastOptions(), undefined, '第三层解除模型绑定后继承父会话，不带 agentOptions');
+
+// 解锁分层时调用方自选模型，不套用该层的推理强度。
+const adhocEffort = recordingAssign({
+  lockModels: false,
+  tier2Provider: 'p2', tier2Model: 'm2', tier2ReasoningEffort: 'deep',
+  tier3Provider: 'p3', tier3Model: 'm3', tier3ReasoningEffort: 'max',
+});
+assert.equal((await adhocEffort.dispatchL3({ provider: 'custom', model: 'custom-model' })).ok, true);
+assert.deepEqual(adhocEffort.lastOptions(), { provider: 'custom', model: 'custom-model' }, '调用方自选模型时不附带分层 reasoningEffort');
 
 
 // ---------- wrap-up：五道闸门 ----------

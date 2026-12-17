@@ -15,10 +15,14 @@ export const Config = Schema.object({
     .description('第二层（执行负责人）的 LLM provider，如 magpie'),
   tier2Model: Schema.string().default('').volatile()
     .description('第二层模型 id，如 codex/gpt-6.2-sol；留空则继承父会话'),
+  tier2ReasoningEffort: Schema.string().default('').volatile()
+    .description('第二层推理强度，留空由宿主自动选择'),
   tier3Provider: Schema.string().default('').volatile()
     .description('第三层（实际执行）的 LLM provider'),
   tier3Model: Schema.string().default('').volatile()
     .description('第三层模型 id，如 codex/gpt-6.1-terra；留空则继承父会话'),
+  tier3ReasoningEffort: Schema.string().default('').volatile()
+    .description('第三层推理强度，留空由宿主自动选择'),
   activation: Schema.union(['auto', 'always', 'never']).default('auto').volatile()
     .description('auto：只在含 .dsh-home-repo 标记的 Home Repo 内生效；always：所有会话；never：关闭'),
   lockModels: Schema.boolean().default(true).volatile()
@@ -72,14 +76,14 @@ function agentDepth(agent) {
 }
 
 function tierSummary(config) {
-  const fmt = (provider, model, fallback) => {
-    const p = cfgValue(provider);
-    const m = cfgValue(model);
-    return typeof p === 'string' && typeof m === 'string' && p && m ? `${p}/${m}` : fallback;
+  const fmt = (depth) => {
+    const route = tierRouteOf(config, depth);
+    if (!route) return '继承父会话';
+    return `${route.provider}/${route.model}` + (route.reasoningEffort ? `（推理强度 ${route.reasoningEffort}）` : '');
   };
   return [
-    `第二层（执行负责人）: ${fmt(config?.tier2Provider, config?.tier2Model, '继承父会话')}`,
-    `第三层（实际执行）: ${fmt(config?.tier3Provider, config?.tier3Model, '继承父会话')}`,
+    `第二层（执行负责人）: ${fmt(1)}`,
+    `第三层（实际执行）: ${fmt(2)}`,
   ].join('\n');
 }
 
@@ -443,7 +447,8 @@ function tierRouteOf(config, childDepth) {
   const provider = cfgValue(childDepth <= 1 ? config?.tier2Provider : config?.tier3Provider);
   const model = cfgValue(childDepth <= 1 ? config?.tier2Model : config?.tier3Model);
   if (typeof provider !== 'string' || typeof model !== 'string' || !provider || !model) return undefined;
-  return { provider, model };
+  const reasoningEffort = cfgValue(childDepth <= 1 ? config?.tier2ReasoningEffort : config?.tier3ReasoningEffort);
+  return typeof reasoningEffort === 'string' && reasoningEffort ? { provider, model, reasoningEffort } : { provider, model };
 }
 
 // 第 1 层（root）自己选模型；本插件只管它派出去的第二层和第三层。

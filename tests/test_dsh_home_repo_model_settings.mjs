@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync(new URL('../dsh-market/ghost-home-repo/client.js', import.meta.url), 'utf8');
 const sep = '\u001f';
 
-function setup(catalog) {
+function setup(catalog, saved = {}) {
   const values = [];
   const dependencies = [];
   let cursor = 0;
@@ -16,7 +16,7 @@ function setup(catalog) {
   const calls = [];
   const snapshot = { status: 'ready', writable: true, revision: 7, value: {
     tier2Provider: 'magpie', tier2Model: 'group/home-repo-tier2-execution',
-    tier3Provider: 'magpie', tier3Model: 'group/home-repo-tier3-worker', announceMode: true,
+    tier3Provider: 'magpie', tier3Model: 'group/home-repo-tier3-worker', announceMode: true, ...saved,
   } };
   const scope = {
     subscribe: () => () => {}, getSnapshot: () => snapshot,
@@ -106,7 +106,36 @@ assert.deepEqual(selectors.map(select => select.props.value), [
   'magpie' + sep + 'group/home-repo-tier3-worker',
 ], '重新读取应保留新配置及未修改的第三层');
 
-const failed = setup(async () => { throw new Error('catalog unavailable'); });
+const graded = setup(async () => ({ ok: true, value: { groups: [{ id: 'magpie', models: [
+  { id: 'group/home-repo-tier2-execution', reasoning: { defaultEffort: 'quick', efforts: [
+    { id: 'quick', name: '快速' }, { id: 'deep', name: '深入' },
+  ] } },
+  { id: 'group/home-repo-tier3-worker', reasoning: { efforts: [{ id: 'max', name: '最高' }] } },
+  { id: 'plain' },
+] }] } }));
+graded.render(); await settle();
+const choose = (name, value) => elements(graded.render(), 'select').find(s => s.props['aria-label'] === name).props.onChange({ target: { value } });
+const save = () => elements(graded.render(), 'button').find(b => b.children.includes('保存')).props.onClick();
+const efforts = () => elements(graded.render(), 'select').filter(s => s.props['aria-label']?.endsWith('推理强度'));
+assert.equal(efforts().length, 2);
+assert.deepEqual(elements(efforts()[0], 'option').map(o => o.props.value), ['', 'quick', 'deep']);
+assert.match(elements(efforts()[0], 'option')[1].children.join(''), /快速（模型默认）/);
+choose('第二层推理强度', 'deep'); choose('第三层推理强度', 'max');
+assert.equal(graded.calls.length, 0);
+await save();
+assert.deepEqual(efforts().map(s => s.props.value), ['deep', 'max']);
+choose('第二层推理强度', '');
+await elements(graded.render(), 'button').find(b => b.children.includes('放弃')).props.onClick();
+assert.deepEqual(efforts().map(s => s.props.value), ['deep', 'max']);
+choose('第二层模型', 'magpie' + sep + 'group/home-repo-tier3-worker');
+assert.deepEqual(efforts().map(s => s.props.value), ['', 'max']);
+await save();
+assert.ok(graded.calls[1].ops.some(o => o.op === 'unset' && o.path[0] === 'tier2ReasoningEffort'));
+choose('第二层模型', 'magpie' + sep + 'plain'); choose('第三层模型', '');
+assert.equal(efforts().length, 0); await save();
+assert.ok(graded.calls[2].ops.some(o => o.op === 'unset' && o.path[0] === 'tier3ReasoningEffort'));
+
+const failed = setup(async () => { throw new Error('catalog unavailable'); }, { tier2ReasoningEffort: 'deep' });
 form = failed.render();
 selectors = elements(form, 'select');
 assert.ok(selectors.every(select => elements(select, 'option').some(option => option.props.value === select.props.value)),
@@ -114,6 +143,7 @@ assert.ok(selectors.every(select => elements(select, 'option').some(option => op
 await settle();
 form = failed.render();
 selectors = elements(form, 'select');
+assert.ok(selectors.some(select => select.props.value === 'deep'));
 assert.ok(selectors.every(select => select.props.disabled), '目录失败时禁止选择，避免误改');
 assert.ok(selectors.every(select => elements(select, 'option').some(option => option.props.value === select.props.value)),
   '目录失败时仍显示已保存模型');
