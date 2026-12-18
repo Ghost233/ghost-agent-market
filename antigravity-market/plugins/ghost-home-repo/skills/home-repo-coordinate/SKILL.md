@@ -9,6 +9,7 @@ description: 协调跨仓库 feature：为每个仓库 issue 建隔离 worktree�
 > | --- | --- |
 > | `work_verify` | 运行 `node <home-repo-coordinate 技能目录>/scripts/verify-boundaries.mjs snapshot\|check ...`（参数见该脚本） |
 > | `work_assign` | 先运行 `node <home-repo-coordinate 技能目录>/scripts/new-worktree.mjs <repo> <issue\|-> <slug> [branch] [--task 文本] [--root <home>]` 创建或复用 worktree 并抓取 issue 原文；再用 `invoke_subagent` 派发，prompt 写明 worktree 绝对路径、分支、主 checkout 只读、issue 原文和执行纪律；后续沟通用 `send_message` |
+> | `work_status` | 使用 `manage_subagents({ Action: "list" })` 或查看目标 worktree 的 `git status --short` |
 > | `work_issue` | 用 `gh issue create -R <owner>/<repo>` 在子仓库建 issue，正文末尾追加「关联 Home Repo 总 issue #N」 |
 > | `skill({ name })` | 直接读取并遵循已安装的同名技能；`gcm-wrap-up`、`spec-delivery` 由 `ghost-agent-skills` 插件提供，也可使用本插件 `home-repo-spec-delivery/references/` 的随包副本 |
 > | `DSH_SESSION_ID` | 当前 Antigravity 会话的 conversationId |
@@ -31,7 +32,7 @@ DSH 的子代理**继承父会话的工作目录和权限范围**。lead 在 hom
 所以本插件做了两件事：
 
 1. `work_assign` 通过 `ctx.subagents` 的 `startActivation({ cwd })` 把子代理**真正启动到 worktree 里**；
-2. 一条 guard：**顶层会话直接调 `subagent` / `subagent_fork` 会被拒绝**，必须走 `work_assign`。
+2. 一条 guard：**Home Repo 框架内（含第二层/第三层执行者）直接调 `subagent` / `subagent_fork` 会被拒绝**，必须走 `work_assign`。
 
 注意 cwd 只改「起点」，不改「边界」。写不到别处这件事，靠下面的核验兜底。
 
@@ -55,8 +56,8 @@ runtime context：
 
 - 先核对实际前置、接口、写入范围和独占资源。不同文件也可能共用生成目录、测试库或端口。能隔离就分别分配，无法隔离时只让冲突步骤等待，写明解除条件。
 - 每个独立实现任务使用独立 worktree 和分支。同仓库用不同 `slug`，同一工单拆分时还要显式指定不同 `branch`。续接用原回执，不能换名绕过占用。
-- 整棵树共享 8 个槽位，根负责人每波最多派 3 个，预留第三层容量。同波连续派单后统一等回报。独立只读审查可并行，审查对象须固定。
-- 每波只做一次 `snapshot`，`repos` 按仓库去重。`check` 按回执列全本波所有不同工作树，不能按仓库去重。合并到同一目标分支时逐个集成并复验。
+- 整棵树共享 8 个槽位，根负责人每波最多派 3 个，预留第三层容量。同波连续派单；先完成的任务可先单独核验并推进，不必等整波最慢项。独立只读审查可并行，审查对象须固定。
+- 每波只做一次 `snapshot`，`repos` 按仓库去重。`baseline` 只读可复用（24 小时内）：先完成的任务可先传单个 worktree 做 `check`，波末总核对时再按回执列全本波所有不同工作树（不能按仓库去重）。合并到同一目标分支时逐个集成并复验。
 
 ## 标准流程
 
@@ -98,11 +99,11 @@ work_assign({ repo: "ghost-agent-market", issue: 4, slug: "home-repo-isolation" 
 
 **prompt 是生成的，不要手写。** 手写会把需求转述一遍，转述就是有损。
 
-### 3. 等
+### 3. 等与观测
 
-子代理结束时你会收到一条完成通知（`delivery: 'parent'`）。中途要催或要问，用 `send_message({ agent: "<名字>" })`。
+子代理结束时你会收到一条完成通知（`delivery: 'parent'`）；遇到阻塞、越界需求或前提缺失时，它会主动发 `send_message` 上报。中途想看进展、耗时、最近动作、停滞信号或 worktree 改动，优先调用被动只读的 `work_status()`（或 `work_status({ agent: "<名字>" })`），不会打扰或唤醒对方；仅在需要纠偏或答复阻塞时使用 `send_message({ agent: "<名字>" })`。
 
-### 4. 核验（同波任务全部回报后）
+### 4. 核验（先完成先核验，波末总核对）
 
 ```
 work_verify({ mode: "check", baseline, root: "<home>", worktree: "<该 issue 的 worktree>" })
@@ -114,7 +115,7 @@ work_verify({ mode: "check", baseline, root: "<home>", worktree: "<该 issue 的
 work_verify({ mode: "check", baseline, root: "<home>", worktrees: ["<wt1>", "<wt2>", "<wt3>"] })
 ```
 
-核验范围只包含本次显式传入的预期 worktree 及其所属仓库的主检出：只看这些工作树当前检出的分支/HEAD、工作区状态和变动文件内容。其他会话的工作树、其他分支和其他仓库的主检出都不在本批范围，不会被判成 `CROSS`。因此只传一个时不会误判同批其他工作树；但漏传的本批工作树也不会被核验，仍须一次性列全本波自己的全部预期 worktree。
+核验范围只包含本次显式传入的预期 worktree 及其所属仓库的主检出：只看这些工作树当前检出的分支/HEAD、工作区状态和变动文件内容。其他会话的工作树、其他分支和其他仓库的主检出都不在本批范围，不会被判成 `CROSS`。因此只传一个时不会误判同批其他工作树，且同一 `baseline` 在 24 小时内只读可复用；先完成的任务可先单独核验并推进审查，波末总核对时再一次性列全本波自己的全部预期 worktree（漏传的不会被核验）。
 
 对照本波基线核验 HEAD、Git 状态和变动文件内容。退出码 0 表示覆盖范围内通过，1 表示 CROSS，其他错误、超时、取消、缺少基线或残留进程表示未核验。遇到未核验先停止相关派单、合并与清理，查明具体目录和原因，确认旧任务已回收后再用原基线复核。
 
@@ -124,7 +125,7 @@ work_verify({ mode: "check", baseline, root: "<home>", worktrees: ["<wt1>", "<wt
 ### 5. 裁决
 
 - 实现不对 → `send_message` 给同一个子代理，附上审查意见；**不要新开一个**。
-- 需求不对 → 改 issue 正文，重新 `work_assign`（旧子代理 `dispose` 或让它停）。
+- 需求不对 → 改 issue 正文，重新 `work_assign`（向旧子代理发 `send_message` 让它停手；若宿主已启用 `interrupt_agent`，可直接打断）。
 - 超出范围 → 拆成新 issue，另派。
 
 ## 生效范围（重要）
@@ -156,7 +157,7 @@ printf '{"kind":"home-repo","version":1}\n' > .dsh-home-repo
 | 第二层 provider / 模型 | 你派出去的第一个子代理（执行负责人）用哪个模型 |
 | 第三层 provider / 模型 | 第二层再往下派时，实际执行者用哪个模型 |
 | 锁定分层 | 开启后拒绝调用方指定 `provider`/`model`，子代理不能自选 |
-| 拦截直调 | 顶层直接调 `subagent` 时拒绝，强制走 `work_assign` |
+| 拦截直调 | 框架内（含执行层）直接调 `subagent` 时拒绝，强制走 `work_assign` |
 
 第一层（你自己聊天的会话）用你在会话里选的模型，插件不干预。
 
@@ -186,7 +187,7 @@ bash scripts/verify-boundaries.sh check --root <home> --baseline <baseline> --ex
 
 **子代理要跨仓库信息**：lead 提供，或更新 issue 正文后重新派。
 
-**work_assign 报 `ACTIVATION_LIMIT_REACHED`**：并发槽位满了（默认 8，整棵树共享）。等一个结束，或先 `dispose` 掉不用的。
+**work_assign 报 `ACTIVATION_LIMIT_REACHED`**：并发槽位满了（默认 8，整棵树共享）。等一个结束；若宿主已启用 `interrupt_agent`，可先打断不再需要的子代理。
 
 **work_assign 报没有 `ctx.subagents`**：当前 profile 没装子代理能力，只能用「手工兜底」。
 

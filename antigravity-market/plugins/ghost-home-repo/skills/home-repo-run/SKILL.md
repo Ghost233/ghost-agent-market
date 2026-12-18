@@ -9,6 +9,7 @@ description: 日常入口：一句话跑一批 issue。先体检，同仓库独�
 > | --- | --- |
 > | `work_verify` | 运行 `node <home-repo-coordinate 技能目录>/scripts/verify-boundaries.mjs snapshot\|check ...`（参数见该脚本） |
 > | `work_assign` | 先运行 `node <home-repo-coordinate 技能目录>/scripts/new-worktree.mjs <repo> <issue\|-> <slug> [branch] [--task 文本] [--root <home>]` 创建或复用 worktree 并抓取 issue 原文；再用 `invoke_subagent` 派发，prompt 写明 worktree 绝对路径、分支、主 checkout 只读、issue 原文和执行纪律；后续沟通用 `send_message` |
+> | `work_status` | 使用 `manage_subagents({ Action: "list" })` 或查看目标 worktree 的 `git status --short` |
 > | `work_issue` | 用 `gh issue create -R <owner>/<repo>` 在子仓库建 issue，正文末尾追加「关联 Home Repo 总 issue #N」 |
 > | `skill({ name })` | 直接读取并遵循已安装的同名技能；`gcm-wrap-up`、`spec-delivery` 由 `ghost-agent-skills` 插件提供，也可使用本插件 `home-repo-spec-delivery/references/` 的随包副本 |
 > | `DSH_SESSION_ID` | 当前 Antigravity 会话的 conversationId |
@@ -83,8 +84,7 @@ node <skill目录>/../home-repo-issue-audit/scripts/audit-issues.mjs --root <hom
 
 ### 3. 约束提示词（派单时附纪律）
 
-`work_assign` 有 `instructions` 参数，会作为「执行纪律」整段插进派单 prompt。**只写纪律，
-不要重复 issue 正文**（正文由工具从 issue 原文内联）。标准模板：
+`work_assign` 已内置基础「行为约定」（开工定范围、遇阻即停与异常驱动上报、现场卫生、不限步数）。`instructions` 参数作为「执行纪律」整段插进派单 prompt，**只写本单额外纪律（如 TDD、允许/禁止修改文件范围），不要重复 issue 正文**（正文由工具从 issue 原文内联）。标准模板：
 
 ```
 work_assign({ repo, issue, slug, instructions: [
@@ -125,7 +125,7 @@ const a = await work_assign({ repo: "A", issue: 12, slug: "export", name: "impl-
 const b = await work_assign({ repo: "A", issue: 13, slug: "search", name: "impl-search", instructions: searchRules })
 ```
 
-`await work_assign` 只等派单回执。每次核对 `ok`、路径和分支，失败时保留已启动任务和已建树的记录，先核实现场。派完等完成通知（`delivery: parent`），不要轮询。两项全部回报后，根负责人用原基线统一核验。
+`await work_assign` 只等派单回执。每次核对 `ok`、路径和分支，失败时保留已启动任务和已建树的记录，先核实现场。派完等完成通知（`delivery: parent`），不要高频轮询；运行中想看进度或是否停滞，优先调只读 `work_status`（不打扰子代理）。**哪个任务先回报，就先用原 `baseline` 只传该 worktree 调 `work_verify` 核验并推进审查/后续，不必等最慢项**；全部回报后再用原 `baseline` 传齐本波全部 worktree 做一次总核对。
 
 ```js
 await work_verify({ mode: "check", baseline, worktrees: [a.worktree, b.worktree] })
@@ -143,6 +143,7 @@ await work_verify({ mode: "check", baseline, worktrees: [a.worktree, b.worktree]
 | 未核验或异常退出 | 暂停关联任务、合并和清理。先确认旧进程已回收，再用原基线复核，避免重复启动。 |
 | 有 CROSS | **停**。列出越界路径与 diff，不合并、不回退，等用户 |
 | 实现不对 | `send_message` 给同一个子代理，附审查意见；不要新开 |
+| 子代理报 `blocked` / `need-decision` 或 `work_status` 示 `stalled` | 先看 `work_status` 与 diff，再决定补充前提、`send_message` 纠偏、拆分或接管；若宿主启用了 `interrupt_agent`，确认卡死后再打断 |
 | 需求不对 | 改 issue 正文，重新 `work_assign` |
 
 ## 第 5 步：全部波次完成后收尾

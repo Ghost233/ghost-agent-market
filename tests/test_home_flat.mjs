@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { __internals } from '../dsh-market/ghost-home-repo/index.mjs';
-import { locateIssue, occupancyFile } from '../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/worktree.mjs';
+import { isOccupancyActive, locateIssue, occupancyFile } from '../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/worktree.mjs';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'home-flat-')));
 const script = fileURLToPath(new URL('../dsh-market/ghost-home-repo/skills/home-repo-coordinate/scripts/new-worktree.sh', import.meta.url));
@@ -80,6 +80,52 @@ try {
   assert.equal(stopped.worktree, checkout('market'));
   assert.equal(JSON.parse(check()).ready, true);
   fail = false;
+  // 死 PID 锁自动回收；畸形/缺键/错键/符号链接/存活 PID 锁均 fail-closed。
+  {
+    const dead = spawnSync(process.execPath, ['-e', ''], { stdio: 'ignore' });
+    const deadPid = dead.pid;
+    assert.ok(Number.isInteger(deadPid) && deadPid > 0 && deadPid !== process.pid);
+    const lockPath = occupancyFile(root, worktree);
+    const key = worktree.normalize('NFC').toLowerCase();
+    // 1) 兼容旧格式死 PID 锁（无 token）
+    writeFileSync(lockPath, JSON.stringify({ key, session: 'crashed-session', pid: deadPid }), { mode: 0o600 });
+    assert.equal(await isOccupancyActive(root, worktree), false);
+    assert.equal(JSON.parse(check()).ready, true, 'check-gates 放行死 PID 残留锁');
+    const reclaimed = await dispatch({ worktree }, 'two');
+    assert.equal(reclaimed.ok, true, reclaimed.error);
+    assert.equal(await isOccupancyActive(root, worktree), false, '派单结束后新锁已释放');
+    // 2) 畸形 JSON / 缺 key / 错 key / 存活 PID 全部拒绝
+    for (const [label, body] of [
+      ['malformed', '{bad json'],
+      ['missing-key', JSON.stringify({ pid: deadPid })],
+      ['wrong-key', JSON.stringify({ key: key + '-other', pid: deadPid })],
+      ['live-pid', JSON.stringify({ key, session: 'live', pid: process.pid })],
+    ]) {
+      writeFileSync(lockPath, body, { mode: 0o600 });
+      assert.equal(await isOccupancyActive(root, worktree), true, label + ' must be treated as active');
+      assert.throws(check, /占用/, label + ' must block check-gates');
+      assert.match((await dispatch({ worktree }, 'two')).error, /占用/, label + ' must block dispatch');
+      rmSync(lockPath);
+    }
+    // 3) 符号链接锁拒绝且不删目标文件
+    const targetFile = join(root, 'do-not-delete.txt');
+    writeFileSync(targetFile, JSON.stringify({ key, pid: deadPid }));
+    symlinkSync(targetFile, lockPath);
+    assert.equal(await isOccupancyActive(root, worktree), true, 'symlink lock fail-closed');
+    assert.match((await dispatch({ worktree }, 'two')).error, /占用/);
+    assert.equal(existsSync(targetFile), true, 'symlink target preserved');
+    rmSync(lockPath);
+    rmSync(targetFile);
+    // 4) token 校验：旧 release 不会误删被替换的新锁
+    active = Promise.withResolvers();
+    assert.equal((await dispatch({ worktree }, 'two')).ok, true);
+    const replacement = JSON.stringify({ key, session: 'other', pid: process.pid, token: 'new-owner-token' });
+    writeFileSync(lockPath, replacement, { mode: 0o600 });
+    active.resolve(); active = undefined;
+    await delay(30);
+    assert.equal(readFileSync(lockPath, 'utf8'), replacement, '旧 release 不得误删不同 token 的锁');
+    rmSync(lockPath);
+  }
   // 同会话同仓不同任务：两次派单同时启动并保持执行，工作树、登记、分支与改动互相隔离。
   {
     const alphaWt = checkout('alpha'), betaWt = checkout('beta');

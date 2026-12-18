@@ -83,15 +83,83 @@ export function occupancyFile(root, dir) {
   return join(root, 'worktrees', '_ctx', `${digest(pathKey(dir))}.lock`);
 }
 
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+async function readStaleLock(file, expectedKey) {
+  const info = await stat(file);
+  if (!info) return { missing: true };
+  if (!info.isFile()) return { stale: false };
+  let raw;
+  try { raw = await readFile(file, 'utf8'); } catch (error) {
+    return error?.code === 'ENOENT' ? { missing: true } : { stale: false };
+  }
+  let data;
+  try { data = JSON.parse(raw); } catch { return { stale: false }; }
+  if (!data || typeof data !== 'object' || typeof data.key !== 'string' || !data.key) return { stale: false };
+  if (expectedKey !== undefined && data.key !== expectedKey) return { stale: false };
+  if (!Number.isInteger(data.pid) || data.pid <= 0) return { stale: false };
+  return pidAlive(data.pid) ? { stale: false } : { stale: true, info, raw };
+}
+
+// 仅在锁文件为普通文件、key 与目标目录匹配且宿主机 PID 已确认退出时返回 false；其余情况均 fail-closed。
+export async function isOccupancyActive(root, dir) {
+  const probe = await readStaleLock(occupancyFile(root, dir), pathKey(dir));
+  return !probe.missing && !probe.stale;
+}
+
+async function reclaimStaleLock(file, key) {
+  const probe = await readStaleLock(file, key);
+  if (probe.missing) return true;
+  if (!probe.stale) return false;
+  const guard = `${file}.reclaim`;
+  try {
+    await writeFile(guard, String(process.pid), { flag: 'wx', mode: 0o600 });
+  } catch {
+    return false;
+  }
+  try {
+    const again = await stat(file);
+    if (!again) return true;
+    if (!again.isFile() || again.ino !== probe.info.ino || again.dev !== probe.info.dev) return false;
+    const raw = await readFile(file, 'utf8').catch(() => null);
+    if (raw !== probe.raw) return false;
+    await unlink(file).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+    return true;
+  } finally {
+    await unlink(guard).catch(() => {});
+  }
+}
+
 async function lock(ctx, key, session) {
   const file = join(ctx, `${digest(key)}.lock`);
-  try {
-    await writeFile(file, JSON.stringify({ key, session, pid: process.pid }), { flag: 'wx', mode: 0o600 });
-  } catch (e) {
-    if (e.code !== 'EEXIST') throw e;
-    throw new Error(`工作树占用中或状态未知，请核实后再试: ${key} (${file})`);
+  const token = randomUUID();
+  const payload = JSON.stringify({ key, session, pid: process.pid, token });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await writeFile(file, payload, { flag: 'wx', mode: 0o600 });
+      return async () => {
+        try {
+          const current = JSON.parse(await readFile(file, 'utf8'));
+          if (current?.token !== token) return;
+          await unlink(file);
+        } catch (error) {
+          if (error?.code !== 'ENOENT') throw error;
+        }
+      };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      if (attempt === 0 && await reclaimStaleLock(file, key)) continue;
+      throw new Error(`工作树占用中或状态未知，请核实后再试: ${key} (${file})`);
+    }
   }
-  return () => unlink(file);
 }
 
 async function register(file, record, signal) {

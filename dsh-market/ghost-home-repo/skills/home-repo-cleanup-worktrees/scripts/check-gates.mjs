@@ -2,7 +2,7 @@
 // 检查当前批次 wrap-up JSON 是否满足自动清理条件。
 import { isDeepStrictEqual } from 'node:util';
 import { cliSignal } from '../../home-repo-coordinate/scripts/managed-process.mjs';
-import { occupancyFile, removeWorktree, retryPostRemove } from '../../home-repo-coordinate/scripts/worktree.mjs';
+import { isOccupancyActive, removeWorktree, retryPostRemove } from '../../home-repo-coordinate/scripts/worktree.mjs';
 import { realpathSync, readFileSync, existsSync } from 'node:fs';
 
 const [path, root, planPath, action, target] = process.argv.slice(2);
@@ -61,7 +61,7 @@ if (!gatesValid) {
 }
 
 for (const { path } of report.tasks) {
-  if (path && existsSync(occupancyFile(report.root, existsSync(path) ? realpathSync(path) : path))) {
+  if (path && await isOccupancyActive(report.root, existsSync(path) ? realpathSync(path) : path)) {
     console.error(`工作树仍有执行占用，暂停清理: ${path}`);
     process.exit(1);
   }

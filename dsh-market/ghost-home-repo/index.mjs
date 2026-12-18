@@ -1,6 +1,7 @@
 import { scriptNotice } from './skills/home-repo-init/scripts/managed-scripts.mjs';
 import { repository, prepare, locateIssue } from './skills/home-repo-coordinate/scripts/worktree.mjs';
 import { run as execFileAsync } from './skills/home-repo-coordinate/scripts/managed-process.mjs';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, watch } from 'node:fs';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -28,7 +29,7 @@ export const Config = Schema.object({
   lockModels: Schema.boolean().default(true).volatile()
     .description('锁定分层：开启后拒绝调用方指定 provider/model，子代理不能自选'),
   guardBlockDirectDelegation: Schema.boolean().default(true).volatile()
-    .description('拦截顶层直接调用 subagent / subagent_fork，强制走 work_assign'),
+    .description('拦截 Home Repo 框架内（含执行层）直接调用 subagent / subagent_fork，强制走 work_assign'),
   announceMode: Schema.boolean().default(false).volatile()
     .description('把「当前处于 Home Repo 模式」写进每个 agent 的 system prompt；默认关闭，需在设置页手动开启'),
 });
@@ -66,6 +67,11 @@ function activationMode(config) {
 // 「明确告诉当前工作区你处在 Home Repo 模式」这件事不能靠人记：这里把规则写进每个
 // agent 的 system prompt，按它自己的 cwd 与深度生成。协调者看到派单/issue 归属纪律，
 // 执行者看到写入边界。装配在每次请求时做，cwd 变了、标记被删了都立刻跟着变。
+function agentIdOf(agent) {
+  const id = agent?.id ?? agent?.session?.id ?? agent?.session?.header?.id;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
 function agentCwd(agent) {
   return agent?.session?.header?.cwd;
 }
@@ -88,26 +94,29 @@ function tierSummary(config) {
 }
 
 /** 生成 Home Repo 模式的说明文本；不在框架内返回空串（不污染普通会话）。 */
-function homeModeText(agent, config) {
+function homeModeText(agent, config, resolveWorkdir) {
   // 默认不注入：只有用户在设置页明确开启「模式提示」时才写进 system prompt。
   if (!agent || cfgValue(config?.announceMode) !== true) return '';
   if (activationMode(config) === 'never') return '';
   const cwd = agentCwd(agent);
-  const root = findHomeRoot(cwd) ?? (activationMode(config) === 'always' ? cwd : undefined);
-  if (!root) return '';
   const depth = agentDepth(agent);
+  const assigned = depth > 0 && typeof resolveWorkdir === 'function' ? resolveWorkdir(agent) : undefined;
+  const root = findHomeRoot(assigned) ?? findHomeRoot(cwd) ?? (activationMode(config) === 'always' ? (assigned ?? cwd) : undefined);
+  if (!root) return '';
   if (depth > 0) {
+    // dsh-subagent 会把父会话 header.cwd（Home Repo 根）抄给子代理；未命中运行期映射时不要误报根目录。
+    const displayCwd = assigned ?? (cwd && cwd !== root ? cwd : '（见派单任务书中的 worktree 路径）');
     return [
       `## Home Repo 模式：第 ${depth + 1} 层执行者`,
       '',
       `Home Repo 根: ${root}`,
-      `工作目录:     ${cwd ?? '(未知)'}`,
+      `工作目录:     ${displayCwd}`,
       '',
       '规则：',
       '- 只在自己的 worktree 内写入；主 checkout（`' + root + '/<repo>`）与其他仓库只读。',
       '- 需要别的仓库的信息或改动，用 send_message 报告 lead，不要自己去翻、更不要自己去改。',
       '- 每次 bash 调用都带 workdir，文件用绝对路径（cd 不跨调用持久）。',
-      '- 完工时先写一行 `workdir: <实际工作目录>`，再写改动清单与验证结果。',
+      '- 完工时先写一行 `workdir: <实际工作目录>`，再写状态（done/partial/blocked）、改动清单与验证结果。',
     ].join('\n');
   }
   return [
@@ -121,10 +130,11 @@ function homeModeText(agent, config) {
     '- Home Repo 仓库自己只放总 issue（跨仓库设计、任务清单）；建错地方 work_assign 会抓不到需求。',
     '',
     '派单：',
-    '- 新建用 work_assign({repo, issue, slug})，目录为 worktrees/<repo>-<slug>，续接用 worktree 绝对路径，禁止按名称推断归属；顶层直接调 subagent / subagent_fork 会被拒绝。',
-    '- 同仓库独立任务默认并行，每项使用不同工作树和分支。仅因实际依赖、写入冲突或独占资源等待。同波连续派单，全部回报后统一核验。',
+    '- 新建用 work_assign({repo, issue, slug})，目录为 worktrees/<repo>-<slug>，续接用 worktree 绝对路径，禁止按名称推断归属；框架内（含执行层）直接调 subagent / subagent_fork 会被拒绝。',
+    '- 同仓库独立任务默认并行，每项使用不同工作树和分支。仅因实际依赖、写入冲突或独占资源等待。同波连续派单；单个任务回报后可立即用同一 baseline 单独核验并推进，无需等最慢项。',
     '- 并发槽位 8 且整棵树共享，一波最多派 3 个，给第三层留嵌套余量。',
-    '- 派单前 work_verify({mode:"snapshot", repos:[...本波去重后的子仓库目录名]})；保存返回的 baseline，一波结束后 work_verify({mode:"check", baseline, worktrees:[...本波全部 worktree]})。',
+    '- 派单前 work_verify({mode:"snapshot", repos:[...本波去重后的子仓库目录名]})；保存返回的 baseline。单任务回报后可先 work_verify({mode:"check", baseline, worktrees:[已完成 worktree]})，波末收口时再传本波全部 worktree 总核对一次。',
+    '- 运行中查看子代理进度或是否停滞优先用只读 work_status，避免高频轮询或无故 send_message 打扰。',
     '- 核验只由根负责人执行。缺基线、取消、超时或 ERROR 时停止派单和清理，确认回收后再处理。',
     '',
     '收尾清理只查当前会话派单与交付记录中明确的工单、PR、工作树和分支。按 home-repo-wrap-up 的会话清单逐项核对，禁止按同号扩展范围。',
@@ -369,6 +379,20 @@ async function issueOwnershipHint(root, repo, issue, env, signal) {
   }
 }
 
+function behaviorContract(leader) {
+  return [
+    '行为约定（不限步数，要求动作明确）：',
+    '  - 开工先定范围：动代码前先写明拟改文件、涉及的共享资源（如测试库/端口）和验证命令。',
+    `  - 异常驱动上报：正常推进时不要每步刷屏；仅在以下情况用 send_message 联系 ${leader}：`,
+    '    1) 同一错误/假设连续 2–3 次验证仍未缩小根因；',
+    '    2) 需要改动范围外文件，或改动面明显超出任务描述；',
+    '    3) 涉及共享资源且仓库无现成隔离或清理入口；',
+    '    4) 需求歧义或需要跨仓库决策。',
+    '  - 上报固定四项：状态（blocked/need-decision）+ 已改文件与事实进展 + 卡点与已排除方案 + 下一步最小选项。',
+    '  - 现场卫生：不在仓库内残留临时探测目录或脚本；临时排查文件放 /tmp，或结束前清理并用 git status --short 自证。',
+  ];
+}
+
 function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout, instructions }) {
   return [
     `实现 ${repo} 的 issue #${issue}${title ? `：${title}` : ''}。`,
@@ -393,8 +417,10 @@ function buildBrief({ repo, issue, title, body, worktree, branch, mainCheckout, 
     '  需要主 checkout 或其他仓库的信息时只读；需要改动就报告 lead。',
     `  每次 bash 调用都带 workdir=${worktree}，文件用绝对路径（cd 不跨调用持久）。`,
     '',
-    '结束时先写一行 workdir: <你实际的工作目录>，再写产物位置、改动清单、实际运行的验证命令及退出码。',
-    '没生成产物、验证没运行或失败就明确报告；不要把计划、工具调用文本或口头结论当成执行证据。',
+    ...behaviorContract('lead'),
+    '',
+    '结束时先写一行 workdir: <你实际的工作目录>，再写状态（done/partial/blocked）、产物位置、改动清单、实际运行的验证命令及退出码、未决风险。',
+    '没生成产物、验证没运行或失败就如实报 partial/blocked；不要把计划、工具调用文本或口头结论当成执行证据。',
   ].join('\n');
 }
 
@@ -430,8 +456,10 @@ function buildTaskBrief({ repo, task, worktree, branch, mainCheckout, shared, in
     `  每次 bash 调用都带 workdir=${worktree}，文件用绝对路径（cd 不跨调用持久）。`,
     '  不要自行 git add/commit/切分支/合并，git 操作由派单者统一做。',
     '',
-    '结束时先写一行 workdir: <你实际的工作目录>，再写产物位置、改动清单、实际运行的验证命令及退出码。',
-    '没生成产物、验证没运行或失败就明确报告；不要把计划、工具调用文本或口头结论当成执行证据。',
+    ...behaviorContract('派单者'),
+    '',
+    '结束时先写一行 workdir: <你实际的工作目录>，再写状态（done/partial/blocked）、产物位置、改动清单、实际运行的验证命令及退出码、未决风险。',
+    '没生成产物、验证没运行或失败就如实报 partial/blocked；不要把计划、工具调用文本或口头结论当成执行证据。',
   ].join('\n');
 }
 
@@ -477,7 +505,7 @@ async function callerWorkdir(ctx, parent, signal) {
   }
 }
 
-function workAssignTool(ctx, config) {
+function workAssignTool(ctx, config, tracker = null) {
   return {
     name: 'work_assign',
     description: '派单给子代理，让它从指定 cwd 启动（cwd 注入），而不是从 home repo 启动。两种用法：issue 模式（抓仓库 issue 正文、建隔离 worktree）与 task 模式（内联任务文本，供第二层把子任务派给第三层）；task 模式可 shareWorktree 与派单者共用同一个 worktree。由根负责人每波统一记录一次基线，执行层直接回报工作树与证据。新建登记后执行可选 post-create，失败保留工作树且不派单，续接和共享均跳过。',
@@ -593,6 +621,20 @@ function workAssignTool(ctx, config) {
           tree.release = undefined;
           void activation.result.then(release, release).catch(e => console.warn('工作树解锁失败', e.message));
         }
+        if (tracker && typeof activation?.childId === 'string' && activation.childId) {
+          let rootId = agentIdOf(parent);
+          try { rootId = agentIdOf(subagents.rootOf?.(parent)) ?? rootId; } catch { /* noop */ }
+          tracker.register({
+            id: activation.childId,
+            name: activation.name,
+            parentId: agentIdOf(parent),
+            rootId,
+            repo,
+            issue: issueId || undefined,
+            worktree,
+            branch,
+          });
+        }
         return { ok: true, name: activation.name, worktree, branch, sharedWorktree: share, ...(tree.postCreate && { postCreate: tree.postCreate }) };
       } catch (error) {
         return { ok: false, worktree: tree?.worktree ?? error?.worktree, error: [tree?.worktree, error?.message ?? String(error)].filter(Boolean).join(': ') };
@@ -694,15 +736,445 @@ function workIssueTool(ctx) {
   };
 }
 
+// ---------- 运行期被动观测与停滞提醒（不限步数，不强杀） ----------
+const MAX_TRACKED_AGENTS = 256;
+const MAX_RECENT_TOOLS = 6;
+const STALL_THRESHOLDS = [3, 6, 10];
+const STALL_THRESHOLD_SET = new Set(STALL_THRESHOLDS);
+const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch']);
+const TRANSPARENT_TOOLS = new Set([
+  'read', 'read_image', 'glob', 'grep', 'list_agents', 'work_status',
+  'session_search', 'session_event_search', 'session_event_read', 'session_trace', 'session_event_trace',
+  'timeline_read', 'wait_agent', 'skill',
+]);
+
+function shortReason(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 48);
+}
+
+function classifyToolOutcome(tool, result) {
+  if (result?.isError) {
+    const code = shortReason(result?.error?.code);
+    const msg = shortReason(result?.error?.message);
+    return { ok: false, detail: code || msg || 'error' };
+  }
+  if (tool === 'bash' && result?.value?.kind === 'foreground') {
+    if (result.value.timedOut) return { ok: false, detail: 'timeout' };
+    if (typeof result.value.exitCode === 'number' && result.value.exitCode !== 0) {
+      return { ok: false, detail: `exit:${result.value.exitCode}` };
+    }
+    if (result.value.signal && result.value.exitCode === null) {
+      return { ok: false, detail: `signal:${result.value.signal}` };
+    }
+  }
+  return { ok: true, detail: '' };
+}
+
+function makeNoticeMessage(text, summary) {
+  const clean = summary.replace(/[\r\n\t]+/g, ' ').trim();
+  const clipped = clean.length > 120 ? `${clean.slice(0, 119)}…` : clean;
+  return Object.freeze({
+    id: randomUUID(),
+    role: 'user',
+    content: Object.freeze([Object.freeze({ type: 'text', text })]),
+    source: Object.freeze({ kind: 'ghost-home-repo', form: 'notice', summary: clipped }),
+  });
+}
+
+function clearFailureState(entry) {
+  entry.failureKey = '';
+  entry.failureStreak = 0;
+  entry.lastRemindedStreak = 0;
+  entry.stalled = false;
+  entry.stallReason = null;
+}
+
+function createRuntimeTracker(now = () => Date.now()) {
+  const records = new Map();
+
+  function prune() {
+    if (records.size <= MAX_TRACKED_AGENTS) return;
+    const ended = [...records.values()]
+      .filter((entry) => entry.endedAt !== undefined)
+      .sort((a, b) => a.endedAt - b.endedAt);
+    for (const entry of ended) {
+      if (records.size <= MAX_TRACKED_AGENTS) return;
+      records.delete(entry.id);
+    }
+    for (const key of records.keys()) {
+      if (records.size <= MAX_TRACKED_AGENTS) return;
+      records.delete(key);
+    }
+  }
+
+  function ensure(id) {
+    let entry = records.get(id);
+    if (!entry) {
+      const ts = now();
+      entry = {
+        id,
+        name: undefined,
+        parentId: undefined,
+        rootId: undefined,
+        repo: undefined,
+        issue: undefined,
+        worktree: undefined,
+        branch: undefined,
+        startedAt: ts,
+        lastActivityAt: ts,
+        lastProgressAt: ts,
+        endedAt: undefined,
+        stopReason: undefined,
+        steps: 0,
+        toolCalls: 0,
+        recent: [],
+        failureKey: '',
+        failureStreak: 0,
+        lastRemindedStreak: 0,
+        stalled: false,
+        stallReason: null,
+      };
+      records.set(id, entry);
+      prune();
+    }
+    return entry;
+  }
+
+  return {
+    register(meta) {
+      if (!meta?.id) return;
+      const entry = ensure(meta.id);
+      if (meta.name) entry.name = meta.name;
+      if (meta.parentId) entry.parentId = meta.parentId;
+      if (meta.rootId) entry.rootId = meta.rootId;
+      if (meta.repo) entry.repo = meta.repo;
+      if (meta.issue !== undefined) entry.issue = meta.issue;
+      if (meta.worktree) entry.worktree = meta.worktree;
+      if (meta.branch) entry.branch = meta.branch;
+      entry.endedAt = undefined;
+      entry.stopReason = undefined;
+    },
+    onStart(info) {
+      if (!info?.id) return;
+      const ts = now();
+      const entry = ensure(info.id);
+      if (!entry.parentId && info.parentSessionId) entry.parentId = info.parentSessionId;
+      if (entry.endedAt !== undefined) entry.startedAt = ts;
+      entry.lastActivityAt = ts;
+      entry.endedAt = undefined;
+      entry.stopReason = undefined;
+    },
+    onEnd(info) {
+      if (!info?.id) return;
+      const ts = now();
+      const entry = records.get(info.id);
+      if (!entry) return;
+      entry.endedAt = ts;
+      entry.lastActivityAt = ts;
+      entry.stopReason = info.stopReason;
+      clearFailureState(entry);
+    },
+    observeStep(payload) {
+      const agent = payload?.agent;
+      const id = agentIdOf(agent);
+      if (!id || agentDepth(agent) <= 0) return;
+      const ts = now();
+      const entry = ensure(id);
+      entry.lastActivityAt = ts;
+      entry.steps = Number.isInteger(payload?.step) && payload.step > 0 ? payload.step : entry.steps + 1;
+      if (Array.isArray(payload?.messages) && payload.messages.some((m) => m?.source?.kind === 'user' || m?.source?.kind === 'subagent')) {
+        clearFailureState(entry);
+      }
+    },
+    observeTool(exec, result) {
+      const agent = exec?.agent;
+      const id = agentIdOf(agent);
+      if (!id || agentDepth(agent) <= 0) return undefined;
+      const tool = typeof exec?.name === 'string' ? exec.name : '';
+      if (!tool) return undefined;
+      // PTC 外层 run_code 正常结束时由内部真实工具调用计数，仅在其自身抛错时记录。
+      if (tool === 'run_code' && !result?.isError) return undefined;
+      const ts = now();
+      const entry = ensure(id);
+      const { ok, detail } = classifyToolOutcome(tool, result);
+      entry.toolCalls += 1;
+      entry.lastActivityAt = ts;
+      entry.recent.push({ tool, ok, ...(detail ? { detail } : {}), at: ts });
+      if (entry.recent.length > MAX_RECENT_TOOLS) entry.recent.shift();
+
+      if (tool === 'send_message' && ok) {
+        clearFailureState(entry);
+        return undefined;
+      }
+      if (ok) {
+        if (!TRANSPARENT_TOOLS.has(tool)) {
+          entry.lastProgressAt = ts;
+          if (!WRITE_TOOLS.has(tool) || WRITE_TOOLS.has(entry.failureKey.split(':')[0])) {
+            clearFailureState(entry);
+          }
+        }
+        return undefined;
+      }
+
+      const sig = `${tool}:${detail || 'error'}`;
+      if (entry.failureKey === sig) {
+        entry.failureStreak += 1;
+      } else {
+        entry.failureKey = sig;
+        entry.failureStreak = 1;
+        entry.lastRemindedStreak = 0;
+        entry.stalled = false;
+        entry.stallReason = null;
+      }
+      if (entry.failureStreak >= STALL_THRESHOLDS[0]) {
+        entry.stalled = true;
+        entry.stallReason = `连续 ${entry.failureStreak} 次相同失败 (${sig})`;
+      }
+      if (STALL_THRESHOLD_SET.has(entry.failureStreak) && entry.lastRemindedStreak !== entry.failureStreak) {
+        entry.lastRemindedStreak = entry.failureStreak;
+        const text = [
+          `停滞提醒（仅提醒，不强制中断）：已连续 ${entry.failureStreak} 次出现相同失败（${sig}）。`,
+          '请先确认上一轮改动是否缩小了根因；若卡住、需要改动范围外文件、或缺少共享资源隔离/清理前提，请停止盲试，用 send_message 按四项模板（状态 + 已改文件与事实进展 + 卡点与已排除方案 + 下一步最小选项）向派单者汇报。',
+        ].join('\n');
+        return makeNoticeMessage(text, `home-repo 停滞提醒：${sig} × ${entry.failureStreak}`);
+      }
+      return undefined;
+    },
+    get(id) {
+      return id ? records.get(id) : undefined;
+    },
+    worktreeOf(agent) {
+      const id = agentIdOf(agent);
+      return id ? records.get(id)?.worktree : undefined;
+    },
+    listByRoot(rootId) {
+      if (!rootId) return [];
+      return [...records.values()].filter((entry) => entry.rootId === rootId || entry.parentId === rootId);
+    },
+  };
+}
+
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0s';
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h${String(m).padStart(2, '0')}m`;
+  if (m > 0) return `${m}m${String(s).padStart(2, '0')}s`;
+  return `${s}s`;
+}
+
+async function gitSummary(worktree, signal) {
+  if (!worktree || !existsSync(worktree)) return null;
+  try {
+    const { stdout } = await execFileAsync('git', ['--no-optional-locks', '-C', worktree, 'status', '--porcelain=v1'], {
+      env: { ...SCRIPT_ENV, GIT_TERMINAL_PROMPT: '0' },
+      timeout: 5000,
+      grace: 1000,
+      signal,
+    });
+    const lines = stdout.split('\n').filter(Boolean);
+    return {
+      dirtyFiles: lines.length,
+      changedSample: lines.slice(0, 8).map((line) => line.slice(3).trim()),
+    };
+  } catch (error) {
+    return { gitError: shortReason(error?.message) || 'git status 失败' };
+  }
+}
+
+function workStatusTool(ctx = {}, tracker = createRuntimeTracker(), now = () => Date.now()) {
+  return {
+    name: 'work_status',
+    description: '被动只读查看当前子代理树的运行状态、耗时、步数（仅供参考，不设上限）、最近工具调用、停滞信号及 worktree 改动概览。不会向子代理发消息，也不会中断或唤醒对方。',
+    isConcurrencySafe: () => true,
+    parameters: {
+      type: 'object',
+      properties: {
+        agent: { type: 'string', description: '可选：单个子代理名（如 impl-401）；省略则列出当前树下全部可见子代理' },
+        includeGit: { type: 'boolean', description: '默认 true；是否对已知 worktree 执行只读 git status 概览' },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          running: { type: 'number' },
+          limit: { type: 'number' },
+          agents: { type: 'array', items: { type: 'object' } },
+          error: { type: 'string' },
+        },
+        required: ['ok'],
+      },
+      render(_args, value) {
+        if (!value.ok) return [{ type: 'text', text: `查询子代理状态失败: ${value.error}` }];
+        const lines = [];
+        if (typeof value.running === 'number' && typeof value.limit === 'number') {
+          lines.push(`子代理容量: running=${value.running} / limit=${value.limit}`);
+        }
+        if (!value.agents?.length) {
+          lines.push('当前没有可见的子代理记录。');
+          return [{ type: 'text', text: lines.join('\n') }];
+        }
+        for (const item of value.agents) {
+          const badge = item.stalled ? ` [STALLED: ${item.stallReason}]` : '';
+          const head = `- ${item.name} [${item.status}]${badge}${item.description ? ` — ${item.description}` : ''}`;
+          if (!item.observed) {
+            lines.push(`${head} | （当前进程尚无运行期记录，可能为重启前历史子代理）`);
+            continue;
+          }
+          const parts = [
+            `耗时 ${formatDuration(item.elapsedSeconds)}`,
+            `空闲 ${formatDuration(item.idleSeconds)}`,
+            `距上次推进 ${formatDuration(item.lastProgressSeconds)}`,
+            `步数 ${item.steps}`,
+            `工具 ${item.toolCalls}`,
+          ];
+          if (item.stopReason) parts.push(`结束原因 ${item.stopReason}`);
+          if (typeof item.dirtyFiles === 'number') {
+            const sample = item.changedSample?.length ? ` (${item.changedSample.join(', ')})` : '';
+            parts.push(`改动 ${item.dirtyFiles} 项${sample}`);
+          } else if (item.gitError) {
+            parts.push(`git: ${item.gitError}`);
+          }
+          if (item.recent?.length) {
+            parts.push(`最近: ${item.recent.map((r) => `${r.tool}(${r.ok ? 'ok' : r.detail || 'err'})`).join(', ')}`);
+          }
+          lines.push(`${head} | ${parts.join(' | ')}`);
+          if (item.worktree) lines.push(`  worktree: ${item.worktree}${item.branch ? ` (${item.branch})` : ''}`);
+        }
+        return [{ type: 'text', text: lines.join('\n') }];
+      },
+    },
+    async execute(args = {}, exec) {
+      const caller = exec?.agent;
+      if (!caller) return { ok: false, error: '没有调用方 agent' };
+      const subagents = typeof ctx.get === 'function' ? ctx.get('subagents') : ctx.subagents;
+      const liveAgents = typeof ctx.get === 'function' ? ctx.get('agents') : ctx.agents;
+      const includeGit = args.includeGit !== false;
+      const ts = now();
+
+      let root = caller;
+      try { root = subagents?.rootOf?.(caller) ?? caller; } catch { /* noop */ }
+      const rootId = agentIdOf(root) ?? agentIdOf(caller);
+      const targets = new Map();
+
+      if (typeof args.agent === 'string' && args.agent.trim()) {
+        const wanted = args.agent.trim();
+        let targetId;
+        if (subagents?.resolveName) {
+          try {
+            targetId = await subagents.resolveName(caller, wanted, exec?.signal);
+          } catch (error) {
+            return { ok: false, error: error?.message ?? String(error) };
+          }
+        } else {
+          const hit = tracker.listByRoot(rootId).find((entry) => entry.name === wanted || entry.id === wanted);
+          if (!hit) return { ok: false, error: `找不到子代理: ${wanted}` };
+          targetId = hit.id;
+        }
+        targets.set(targetId, { id: targetId, name: wanted });
+      } else {
+        if (subagents?.listDescendants && rootId) {
+          try {
+            const entries = await subagents.listDescendants(rootId, exec?.signal);
+            for (const entry of entries ?? []) {
+              if (!entry || entry.kind === 'diagnostic' || !entry.id) continue;
+              targets.set(entry.id, {
+                id: entry.id,
+                name: entry.path ?? entry.name ?? entry.id,
+                description: entry.label,
+              });
+            }
+          } catch (error) {
+            return { ok: false, error: error?.message ?? String(error) };
+          }
+        }
+        for (const entry of tracker.listByRoot(rootId)) {
+          if (!targets.has(entry.id)) {
+            targets.set(entry.id, {
+              id: entry.id,
+              name: entry.name ?? entry.id,
+              description: entry.repo ? `${entry.repo}${entry.issue ? `#${entry.issue}` : ''}` : undefined,
+            });
+          }
+        }
+      }
+
+      const rows = await Promise.all([...targets.values()].map(async (target) => {
+        const rec = tracker.get(target.id);
+        const live = liveAgents?.get?.(target.id);
+        const status = live?.status === 'running' ? 'running' : 'inactive';
+        const row = {
+          name: target.name ?? rec?.name ?? target.id,
+          status,
+          observed: Boolean(rec),
+          stalled: Boolean(rec?.stalled && status === 'running'),
+          ...(target.description ? { description: target.description } : {}),
+        };
+        if (rec) {
+          const refEnd = status === 'inactive' && rec.endedAt !== undefined ? rec.endedAt : ts;
+          row.elapsedSeconds = Math.max(0, Math.floor((refEnd - rec.startedAt) / 1000));
+          row.idleSeconds = Math.max(0, Math.floor((ts - rec.lastActivityAt) / 1000));
+          row.lastProgressSeconds = Math.max(0, Math.floor((ts - rec.lastProgressAt) / 1000));
+          row.steps = live && Number.isInteger(live.step) && live.step > rec.steps ? live.step : rec.steps;
+          row.toolCalls = rec.toolCalls;
+          row.recent = rec.recent.map(({ tool, ok, detail }) => ({ tool, ok, ...(detail ? { detail } : {}) }));
+          if (rec.failureStreak > 0 && status === 'running') row.failureStreak = rec.failureStreak;
+          if (row.stalled && rec.stallReason) row.stallReason = rec.stallReason;
+          if (rec.stopReason) row.stopReason = rec.stopReason;
+          if (rec.worktree) row.worktree = rec.worktree;
+          if (rec.branch) row.branch = rec.branch;
+          if (includeGit && rec.worktree) {
+            const gitInfo = await gitSummary(rec.worktree, exec?.signal);
+            if (gitInfo) Object.assign(row, gitInfo);
+          }
+        }
+        return row;
+      }));
+
+      let capacity;
+      try { capacity = subagents?.capacityOf?.(caller); } catch { /* noop */ }
+      return {
+        ok: true,
+        ...(typeof capacity?.running === 'number' ? { running: capacity.running } : {}),
+        ...(typeof capacity?.limit === 'number' ? { limit: capacity.limit } : {}),
+        agents: rows,
+      };
+    },
+  };
+}
+
 export function apply(ctx, config) {
   const warn = (msg) => { try { ctx.logger?.warn?.(msg); } catch { console.warn(msg); } };
   // 只装了 skills 的最小宿主（例如冒烟测试）也要能加载：工具、guard、settings 都是可选接缝。
   const onEffect = typeof ctx.effect === 'function' ? (fn) => ctx.effect(fn) : (fn) => { fn(); };
+  const tracker = createRuntimeTracker();
   const hasTools = ctx.tools !== undefined;
   if (hasTools) {
     onEffect(() => ctx.tools.register(workVerifyTool(ctx)));
-    onEffect(() => ctx.tools.register(workAssignTool(ctx, config)));
+    onEffect(() => ctx.tools.register(workAssignTool(ctx, config, tracker)));
     onEffect(() => ctx.tools.register(workIssueTool(ctx)));
+    onEffect(() => ctx.tools.register(workStatusTool(ctx, tracker)));
+  }
+  if (typeof ctx.on === 'function') {
+    onEffect(() => ctx.on('subagent/start', (info) => { try { tracker.onStart(info); } catch { /* noop */ } }));
+    onEffect(() => ctx.on('subagent/end', (info) => { try { tracker.onEnd(info); } catch { /* noop */ } }));
+    onEffect(() => ctx.on('agent/pre-step', (payload, next) => {
+      try { tracker.observeStep(payload); } catch { /* noop */ }
+      return next();
+    }));
+    onEffect(() => ctx.on('tools/post-execute', async (exec, result, next) => {
+      let notice;
+      try { notice = tracker.observeTool(exec, result); } catch { /* noop */ }
+      const downstream = (await next()) ?? { kind: 'accept' };
+      if (!notice) return downstream;
+      return { ...downstream, additionalContexts: [notice, ...(downstream.additionalContexts ?? [])] };
+    }));
   }
   // 顶层代理不许直接开子代理：必须走 work_assign（那里会注入 worktree cwd）。
   // 逃生阀：设 DSH_HOME_REPO_NO_GUARD=1 可在不卸载插件的情况下关掉这条拦截。
@@ -722,7 +1194,7 @@ export function apply(ctx, config) {
         required: false,
         text: (context) => {
           const agent = context?.agent;
-          const modeText = homeModeText(agent, config);
+          const modeText = homeModeText(agent, config, (target) => tracker.worktreeOf(target));
           const root = findHomeRoot(agentCwd(agent));
           if (activationMode(config) === 'never' || agentDepth(agent) !== 0 || !root) {
             return modeText;
@@ -736,10 +1208,15 @@ export function apply(ctx, config) {
   if (hasTools && typeof ctx.tools.guard === 'function') onEffect(() => ctx.tools.guard((execution) => {
     if (!guardEnabled || activation === 'never') return undefined;
     if (execution.name !== 'subagent' && execution.name !== 'subagent_fork') return undefined;
-    const depth = execution.agent?.session?.header?.delegationDepth ?? execution.agent?.options?.subagentDepth ?? 0;
-    if (depth > 0) return undefined;
+    const depth = agentDepth(execution.agent);
     // auto：只在这套 Home Repo 框架内生效，普通会话不受限制。
-    if (activation === 'auto' && !findHomeRoot(execution.agent?.session?.header?.cwd)) return undefined;
+    const scopeCwd = tracker.worktreeOf(execution.agent) ?? agentCwd(execution.agent);
+    if (activation === 'auto' && !findHomeRoot(scopeCwd)) return undefined;
+    if (depth > 0) {
+      return {
+        reason: 'Home Repo 执行层不直接调 subagent / subagent_fork，否则会绕过工作树隔离与分层模型绑定。请改用 work_assign({ repo, task, shareWorktree: true })（或在独立 worktree 中提供 slug）。',
+      };
+    }
     return {
       reason: '顶层会话不直接开子代理。请改用 work_assign({ repo, issue, slug })，它会为这个 issue 建隔离 worktree 并把子代理的 cwd 指到那里；先调用 work_verify({ mode: "snapshot", repos: [本波目标子仓库目录名] }) 记基线。',
     };
@@ -814,4 +1291,4 @@ export function apply(ctx, config) {
 }
 
 // 供冒烟测试直接断言内部规则；不参与运行时装配。
-export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, workAssignTool, buildBrief, buildTaskBrief, activationMode };
+export const __internals = { findHomeRoot, homeModeText, workVerifyTool, workIssueTool, workAssignTool, workStatusTool, createRuntimeTracker, buildBrief, buildTaskBrief, activationMode };

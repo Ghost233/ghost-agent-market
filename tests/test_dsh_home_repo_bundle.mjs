@@ -913,6 +913,148 @@ assert.equal(accountCalls.filter(({ args }) => args[2] === '404' && args.include
   assert.match(scopedCheck.report, /基线未包含相关仓库主检出/);
 }
 
+// ---------- 0.5.6: homeModeText 工作目录修复、L2 guard、行为契约、停滞提醒与 work_status ----------
+{
+  const { createRuntimeTracker, workStatusTool } = plugin.__internals;
+  const l2RootHeader = { id: 'child-1', session: { header: { id: 'child-1', cwd: root, delegationDepth: 1 } } };
+  const withoutMap = homeModeText(l2RootHeader, ON);
+  assert.ok(withoutMap.includes('见派单任务书中的 worktree 路径'), '未命中映射时不把 Home Repo 根当工作目录');
+  assert.ok(!withoutMap.includes('工作目录:     ' + root), '不误报根目录为执行者工作目录');
+  const withMap = homeModeText(l2RootHeader, ON, () => wtA);
+  assert.ok(withMap.includes('工作目录:     ' + wtA), '命中映射时输出真实 worktree');
+  assert.ok(bare.includes('行为约定（不限步数，要求动作明确）'));
+  assert.ok(bare.includes('开工先定范围'));
+  assert.ok(bare.includes('异常驱动上报'));
+  assert.ok(bare.includes('blocked/need-decision'));
+  assert.ok(bare.includes('现场卫生'));
+  assert.ok(taskBrief.includes('行为约定（不限步数，要求动作明确）'));
+  assert.ok(taskBrief.includes('联系 派单者'));
+
+  const registeredTools = new Map();
+  const listeners = new Map();
+  let guardFn;
+  let clock = 1_000_000;
+  const rootAgent = { id: 'root-1', status: 'running', session: { id: 'root-1', header: { id: 'root-1', cwd: root, delegationDepth: 0 } } };
+  const childAgent = { id: 'child-1', status: 'running', step: 5, session: { id: 'child-1', header: { id: 'child-1', cwd: root, delegationDepth: 1 } } };
+  const liveMap = new Map([['root-1', rootAgent], ['child-1', childAgent]]);
+  const subSvc = {
+    rootOf: () => rootAgent,
+    capacityOf: () => ({ running: 1, limit: 8 }),
+    resolveName: async (_c, name) => {
+      if (name === 'impl-1') return 'child-1';
+      throw new Error('not found: ' + name);
+    },
+    listDescendants: async () => [
+      { kind: 'entry', id: 'child-1', mode: 'continuable', path: 'impl-1', label: 'GhostNexus#1' },
+      { kind: 'entry', id: 'child-old', mode: 'continuable', path: 'impl-old', label: 'GhostNexus#0' },
+    ],
+    startActivation: async (opts) => ({ name: opts.name ?? 'impl-1', childId: 'child-1' }),
+  };
+  let appliedPrompt;
+  plugin.apply({
+    get: (k) => (k === 'subagents' ? subSvc : k === 'agents' ? liveMap : undefined),
+    skills: { registerProvider() {} },
+    tools: {
+      register: (def) => registeredTools.set(def.name, def),
+      guard: (fn) => { guardFn = fn; },
+    },
+    on: (event, fn) => { listeners.set(event, fn); },
+    inject(services, install) {
+      if (services.includes('systemPrompt')) install({
+        effect: (fn) => fn(),
+        systemPrompt: { context: (c) => { appliedPrompt = c; } },
+      });
+    },
+  }, { announceMode: true, activation: 'auto' });
+
+  assert.ok(registeredTools.has('work_status'), '注册只读 work_status 工具');
+  assert.equal(registeredTools.get('work_status').isConcurrencySafe(), true);
+  assert.ok(guardFn({ name: 'subagent', agent: rootAgent })?.reason.includes('work_assign'), '拦截 L1 直调 subagent');
+  assert.ok(guardFn({ name: 'subagent_fork', agent: childAgent })?.reason.includes('shareWorktree'), '拦截 L2 直调 subagent_fork');
+  assert.ok(guardFn({ name: 'subagent', agent: { session: { header: { cwd: wtA, delegationDepth: 2 } } } })?.reason.includes('执行层'), '拦截 L3 直调 subagent');
+  assert.equal(guardFn({ name: 'subagent', agent: { session: { header: { cwd: tmpdir(), delegationDepth: 1 } } } }), undefined, '框架外 L2 放行');
+  assert.equal(guardFn({ name: 'read', agent: childAgent }), undefined, '非委派工具不拦');
+
+  const preStep = listeners.get('agent/pre-step');
+  const nextSentinel = { kind: 'enter', messages: [] };
+  assert.equal(await preStep({ agent: childAgent, step: 250, messages: [] }, async () => nextSentinel), nextSentinel, '不限制步数');
+
+  const postExec = listeners.get('tools/post-execute');
+  const failBash = () => postExec({ name: 'bash', agent: childAgent }, { isError: false, value: { kind: 'foreground', exitCode: 1, timedOut: false } }, async () => ({ kind: 'accept' }));
+  assert.equal((await failBash()).additionalContexts, undefined, '第 1 次失败不提醒');
+  await postExec({ name: 'read', agent: childAgent }, { isError: false, value: {} }, async () => ({ kind: 'accept' }));
+  assert.equal((await failBash()).additionalContexts, undefined, '第 2 次失败不提醒（read 透传）');
+  await postExec({ name: 'edit', agent: childAgent }, { isError: false, value: {} }, async () => ({ kind: 'accept' }));
+  const third = await failBash();
+  assert.equal(third.kind, 'accept', '停滞提醒仅提醒不阻断');
+  assert.equal(third.additionalContexts?.length, 1, '第 3 次相同失败注入提醒');
+  assert.equal(third.additionalContexts[0].source.kind, 'ghost-home-repo');
+  assert.equal(third.additionalContexts[0].source.form, 'notice');
+  assert.ok(third.additionalContexts[0].source.summary.length <= 120);
+  assert.ok(Object.isFrozen(third.additionalContexts[0]));
+  assert.equal((await failBash()).additionalContexts, undefined, '第 4 次不重复提醒');
+  for (let i = 0; i < 4; i++) {
+    assert.equal((await postExec({ name: 'bash', agent: rootAgent }, { isError: true, error: { code: 'E' } }, async () => ({ kind: 'accept' }))).additionalContexts, undefined);
+  }
+
+  const tracker = createRuntimeTracker(() => clock);
+  tracker.register({ id: 'child-1', name: 'impl-1', rootId: 'root-1', repo: 'GhostNexus', issue: '1', worktree: wtA, branch: 'issue/1-a' });
+  clock += 65_000;
+  tracker.observeStep({ agent: childAgent, step: 7, messages: [] });
+  for (let i = 0; i < 3; i++) {
+    tracker.observeTool({ name: 'bash', agent: childAgent }, { isError: false, value: { kind: 'foreground', exitCode: 2 } });
+  }
+  const statusTool = workStatusTool({ get: (k) => (k === 'subagents' ? subSvc : k === 'agents' ? liveMap : undefined) }, tracker, () => clock + 10_000);
+  const allStatus = await statusTool.execute({}, { agent: rootAgent });
+  assert.equal(allStatus.ok, true);
+  assert.equal(allStatus.running, 1);
+  assert.equal(allStatus.limit, 8);
+  const c1 = allStatus.agents.find((a) => a.name === 'impl-1');
+  const cold = allStatus.agents.find((a) => a.name === 'impl-old');
+  assert.equal(c1.status, 'running');
+  assert.equal(c1.stalled, true);
+  assert.match(c1.stallReason, /bash:exit:2/);
+  assert.equal(c1.steps, 7);
+  assert.equal(c1.toolCalls, 3);
+  assert.equal(c1.dirtyFiles, 1);
+  assert.deepEqual(c1.changedSample, ['a.txt']);
+  assert.equal(cold.observed, false);
+  const rendered = statusTool.output.render({}, allStatus)[0].text;
+  assert.match(rendered, /\[STALLED:/);
+  assert.match(rendered, /尚无运行期记录/);
+  const oneStatus = await statusTool.execute({ agent: 'impl-1', includeGit: false }, { agent: rootAgent });
+  assert.equal(oneStatus.ok, true);
+  assert.equal(oneStatus.agents.length, 1);
+  assert.equal(oneStatus.agents[0].dirtyFiles, undefined);
+  const missingStatus = await statusTool.execute({ agent: 'nope' }, { agent: rootAgent });
+  assert.equal(missingStatus.ok, false);
+  tracker.observeTool({ name: 'send_message', agent: childAgent }, { isError: false, value: {} });
+  assert.equal(tracker.get('child-1').stalled, false);
+  for (let i = 0; i < 3; i++) tracker.observeTool({ name: 'bash', agent: childAgent }, { isError: true, error: { code: 'BOOM' } });
+  assert.equal(tracker.get('child-1').stalled, true);
+  tracker.observeStep({ agent: childAgent, step: 8, messages: [{ source: { kind: 'subagent' } }] });
+  assert.equal(tracker.get('child-1').stalled, false);
+  for (let i = 0; i < 3; i++) tracker.observeTool({ name: 'bash', agent: childAgent }, { isError: true, error: { code: 'BOOM' } });
+  tracker.observeTool({ name: 'bash', agent: childAgent }, { isError: false, value: { kind: 'foreground', exitCode: 0 } });
+  assert.equal(tracker.get('child-1').stalled, false);
+  tracker.onEnd({ id: 'child-1', stopReason: 'completed' });
+  assert.equal(tracker.get('child-1').stopReason, 'completed');
+
+  // 端到端：通过 apply() 的 work_assign 派单后，appliedPrompt 为 header.cwd===root 的子代理输出真实 worktree，不锁死 childId
+  const assignViaApply = registeredTools.get('work_assign');
+  const dispatched = await assignViaApply.execute({ repo: 'GhostNexus', task: '端到端映射', slug: 'e2e-map', root }, { agent: rootAgent });
+  assert.equal(dispatched.ok, true, dispatched.error);
+  assert.ok(appliedPrompt.text({ agent: childAgent }).includes('工作目录:     ' + dispatched.worktree), '派单后子代理 system prompt 显示真实 worktree');
+  const coordPrompt = appliedPrompt.text({ agent: rootAgent });
+  assert.doesNotMatch(coordPrompt, /全部回报后统一核验/);
+  assert.match(coordPrompt, /work_status/);
+  for (const rel of ['skills/home-repo-run/SKILL.md', 'skills/home-repo-coordinate/SKILL.md']) {
+    const doc = readFileSync(new URL('../dsh-market/ghost-home-repo/' + rel, import.meta.url), 'utf8');
+    assert.equal(doc.includes('`dispose`'), false, rel + ' 不再引用不存在的 dispose');
+    assert.match(doc, /work_status/, rel + ' 说明只读 work_status');
+  }
+}
+
 console.log('PASS: skill 发现 + 模式提示 + work_issue + work_verify 多 worktree + issue 体检全部断言通过（' + names.length + ' 个 catalog 条目）');
 
 // 显式关闭 watcher 并退出：Linux 上 fs.watch 递归监听可用且可能拖住事件循环，

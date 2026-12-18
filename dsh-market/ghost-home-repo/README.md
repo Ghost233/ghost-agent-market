@@ -109,7 +109,8 @@ system prompt 里写一块 runtime context，明确告诉它「你在 Home Repo 
 |---|---|
 | `work_issue` | 把拆出来的任务落成**子仓库** issue，可选校验并追加「关联 Home Repo 总 issue #N」 |
 | `work_assign` | 建 worktree、抓 issue 原文、以 `cwd` 注入方式派单；可选 `instructions` 附执行纪律；issue 号不属于该子仓库时给出归属提示 |
-| `work_verify` | 根负责人每波用 `snapshot` 传入 `repos`（本波目标子仓库目录名）只记录这些仓库的主检出，再用 `check` 传入本波 `baseline`（有效期 24 小时）及全部 `worktrees`，只核验预期 worktree 及其所属仓库主检出 |
+| `work_verify` | 根负责人每波用 `snapshot` 传入 `repos`（本波目标子仓库目录名）只记录这些仓库的主检出，再用 `check` 传入本波 `baseline`（有效期 24 小时，只读可复用）。单个任务完成后可先单独核验，波末再传齐全部 `worktrees` 总核对 |
+| `work_status` | 被动只读查看当前子代理树的运行状态、耗时、步数（仅供参考，不设上限）、最近工具调用、连续相同失败停滞信号（仅提醒不强杀）及 worktree 改动概览 |
 
 从 Station 的 Home Repo 根会话发起，且根仓库有已忽略的 `.ghswitch` 时，`snapshot` 在记录基线前验证 Station 的 gh 登录，并将根仓库 Git 本地姓名、邮箱和 GitHub HTTPS 账号绑定应用到 `repos` 明确列出的直属主检出。需要 Python 3.9+。新建的 `.ghswitch` 使用 Git 本地忽略规则，linked worktree 继承主检出的配置。遇到已有配置冲突时，工具报错并暂停本波。`snapshot` 只记录仓库主检出，不扫描关联 worktree 或分支；省略 `repos` 时记录所有仓库主检出。`check` 必须显式传入本批预期 worktree，只核验这些 worktree 及其所属仓库的主检出，不扫描其他会话的工作树或分支。
 
