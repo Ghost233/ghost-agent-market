@@ -6,9 +6,15 @@ import { join } from 'node:path';
 import { __internals } from '../dsh-market/ghost-home-repo/index.mjs';
 const root = mkdtempSync(join(tmpdir(), 'boundary-regression-'));
 const repo = join(root, 'fixture');
+const peers = mkdtempSync(join(tmpdir(), 'boundary-peers-'));
 const verify = __internals.workVerifyTool();
 const run = (args, signal) => verify.execute({ root, ...args }, { signal });
 const git = (...args) => execFileSync('git', ['-C', repo, ...args], { timeout: 5000 });
+const gitAt = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { timeout: 5000, encoding: 'utf8' }).trim();
+const assertCross = result => {
+  assert.equal(result.exitCode, 1, result.report);
+  assert.match(result.report, /\[CROSS\]/);
+};
 try {
   mkdirSync(join(repo, '.git'), { recursive: true });
   assert.equal((await run({ mode: 'snapshot' })).exitCode, 2, 'broken repository');
@@ -47,7 +53,7 @@ try {
   const b = await run({ mode: 'snapshot' });
   assert.notEqual(a.baseline, b.baseline);
   assert.equal((await run({})).exitCode, 2);
-  assert.equal((await run({ baseline: a.baseline, worktree: tree })).exitCode, 1);
+  assertCross(await run({ baseline: a.baseline, worktree: tree }));
   assert.equal((await run({ baseline: b.baseline, worktree: tree })).exitCode, 0);
   assert.equal((await run({ baseline: a.baseline, worktree: repo })).exitCode, 0);
   assert.equal((await run({ mode: 'snapshot' }, AbortSignal.abort())).ok, false);
@@ -60,10 +66,74 @@ try {
   git('-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'tracked');
   const tracked = await run({ mode: 'snapshot' });
   git('-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'HEAD only', '--allow-empty');
-  assert.equal((await run({ baseline: tracked.baseline, worktree: tree })).exitCode, 1);
+  assertCross(await run({ baseline: tracked.baseline, worktree: tree }));
   git('mv', file, join(repo, 'renamed'));
   assert.ok((await run({ mode: 'snapshot' })).ok);
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'rename tracked');
+
+  // Shared remote-tracking ref changes must not flag the main checkout: equal -> behind -> equal -> pruned.
+  const branch = gitAt(repo, 'rev-parse', '--abbrev-ref', 'HEAD');
+  const remote = join(peers, 'origin.git');
+  const peer = join(peers, 'peer');
+  execFileSync('git', ['init', '--bare', '-q', remote], { timeout: 5000 });
+  git('remote', 'add', 'origin', remote);
+  git('push', '-q', '-u', 'origin', branch);
+  const equalBaseline = await run({ mode: 'snapshot' });
+  assert.ok(equalBaseline.ok, equalBaseline.report);
+  assert.match(gitAt(repo, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind'), /# branch\.ab \+0 -0/);
+  execFileSync('git', ['clone', '-q', remote, peer], { timeout: 5000 });
+  gitAt(peer, 'checkout', '-q', branch);
+  gitAt(peer, '-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'remote advance', '--allow-empty');
+  gitAt(peer, 'push', '-q', 'origin', branch);
+  gitAt(tree, 'fetch', '-q', 'origin');
+  assert.match(gitAt(repo, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind'), /# branch\.ab \+\? -\?/);
+  const behind = await run({ baseline: equalBaseline.baseline, worktree: tree });
+  assert.equal(behind.exitCode, 0, behind.report);
+  assert.equal(behind.ok, true, behind.report);
+  assert.doesNotMatch(behind.report, /\[CROSS\]/);
+  // behind -> equal by moving the remote-tracking ref back without touching HEAD or files.
+  const behindBaseline = await run({ mode: 'snapshot' });
+  assert.ok(behindBaseline.ok, behindBaseline.report);
+  gitAt(tree, 'update-ref', `refs/remotes/origin/${branch}`, gitAt(repo, 'rev-parse', 'HEAD'));
+  assert.match(gitAt(repo, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind'), /# branch\.ab \+0 -0/);
+  const backToEqual = await run({ baseline: behindBaseline.baseline, worktree: tree });
+  assert.equal(backToEqual.exitCode, 0, backToEqual.report);
+  assert.equal(backToEqual.ok, true, backToEqual.report);
+  assert.doesNotMatch(backToEqual.report, /\[CROSS\]/);
+  // Deleted remote-tracking ref (fetch --prune): the # branch.ab row disappears entirely.
+  const prePrune = await run({ mode: 'snapshot' });
+  assert.ok(prePrune.ok, prePrune.report);
+  gitAt(tree, 'update-ref', '-d', `refs/remotes/origin/${branch}`);
+  assert.doesNotMatch(gitAt(repo, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind'), /# branch\.ab /);
+  const pruned = await run({ baseline: prePrune.baseline, worktree: tree });
+  assert.equal(pruned.exitCode, 0, pruned.report);
+  assert.equal(pruned.ok, true, pruned.report);
+  assert.doesNotMatch(pruned.report, /\[CROSS\]/);
+  gitAt(tree, 'update-ref', `refs/remotes/origin/${branch}`, gitAt(repo, 'rev-parse', 'HEAD'));
+  // Negative: same-commit branch switch and upstream config change must still flag [CROSS].
+  const stable = await run({ mode: 'snapshot' });
+  assert.ok(stable.ok, stable.report);
+  git('switch', '-q', '-c', 'verify-other');
+  assertCross(await run({ baseline: stable.baseline, worktree: tree }));
+  git('switch', '-q', branch);
+  assert.equal((await run({ baseline: stable.baseline, worktree: tree })).exitCode, 0);
+  git('branch', '--unset-upstream');
+  assertCross(await run({ baseline: stable.baseline, worktree: tree }));
+  git('branch', '--set-upstream-to', `origin/${branch}`, branch);
+  assert.equal((await run({ baseline: stable.baseline, worktree: tree })).exitCode, 0);
+  // Boundary: a rename source path starting with '# branch.ab ' is hashed, not skipped as a header.
+  const special = '# branch.ab source.txt';
+  writeFileSync(join(repo, special), 'special\n');
+  git('add', '--', special);
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'special prefix');
+  const specialBaseline = await run({ mode: 'snapshot' });
+  assert.ok(specialBaseline.ok, specialBaseline.report);
+  git('mv', '--', special, 'moved.txt');
+  const raw = execFileSync('git', ['-C', repo, 'status', '--porcelain=v2', '--branch', '-z'], { timeout: 5000 }).toString();
+  assert.ok(raw.includes(special + '\0'), raw);
+  assertCross(await run({ baseline: specialBaseline.baseline, worktree: tree }));
   console.log('PASS boundary failure, isolation, content, HEAD, cancellation');
 } finally {
   rmSync(root, { recursive: true, force: true });
+  rmSync(peers, { recursive: true, force: true });
 }

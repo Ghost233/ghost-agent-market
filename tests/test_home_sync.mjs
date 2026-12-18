@@ -105,9 +105,10 @@ try {
     assert.match(help.stdout, /usage:/);
   }
 
-  // 2. Legacy unmodified 0.4.8 and 0.5.1 scripts upgrade safely via release digests.
+  // 2. Legacy unmodified 0.4.8-0.5.4 scripts upgrade safely via release digests.
   for (const [name, rev] of [['legacy048', 'dsh-ghost-home-repo-v0.4.8'], ['legacy049', 'dsh-ghost-home-repo-v0.4.9'],
-    ['legacy050', 'dsh-ghost-home-repo-v0.5.0'], ['legacy051', 'dsh-ghost-home-repo-v0.5.1']]) {
+    ['legacy050', 'dsh-ghost-home-repo-v0.5.0'], ['legacy051', 'dsh-ghost-home-repo-v0.5.1'],
+    ['legacy054', 'dsh-ghost-home-repo-v0.5.4']]) {
     const { home, oldDir } = makeHome(name, rev);
     const before = snapshotScripts(home);
     writeFileSync(join(home, 'scripts/worktree-hooks.json'), '{"app":{"pre-remove":"release.sh","post-remove":"finish.sh"}}\n');
@@ -125,7 +126,13 @@ try {
     assert.equal(readFileSync(join(home, 'AGENTS.md'), 'utf8'), '# 自定义仓库地图\n自定义规则\n');
     assert.equal(readFileSync(join(home, 'templates/subagent-prompt.md'), 'utf8'), '自定义派单模板\n');
     assert.match(readFileSync(join(home, 'scripts/worktree-hooks.json'), 'utf8'), /post-remove/);
-    if (existsSync(join(oldDir, 'worktree.mjs'))) {
+    const changed = managedFiles.filter(file => existsSync(join(oldDir, file)) &&
+      !readFileSync(join(oldDir, file)).equals(readFileSync(join(home, 'scripts', file))));
+    assert.ok(changed.length > 0, name + ' upgrades at least one original managed script');
+    if (name === 'legacy054') {
+      assert.ok(changed.includes('verify-boundaries.mjs'), '0.5.4 upgrades verify-boundaries.mjs');
+      assert.equal(before['verify-boundaries.mjs'].equals(readFileSync(join(home, 'scripts/verify-boundaries.mjs'))), false);
+    } else if (existsSync(join(oldDir, 'worktree.mjs'))) {
       assert.notEqual(sha256(readFileSync(join(oldDir, 'worktree.mjs'))), sha256(readFileSync(join(home, 'scripts/worktree.mjs'))));
       assert.equal(before['worktree.mjs'].equals(readFileSync(join(home, 'scripts/worktree.mjs'))), false);
     } else {

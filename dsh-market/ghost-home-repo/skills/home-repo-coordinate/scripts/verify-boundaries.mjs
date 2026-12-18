@@ -71,6 +71,8 @@ async function fingerprint(dir, root, managed) {
     // Nested worktrees are checked independently, including newly created ones.
     if (!renameSource && row.startsWith('? ') && row.endsWith('/') && managed.has(resolve(dir, row.slice(2))))
       return;
+    // Remote-tracking counters vary with fetches; OID/head/upstream identify the checkout.
+    if (!renameSource && row.startsWith('# branch.ab ')) return;
     hash.update(row).update('\0');
     if (renameSource) {
       renameSource = false;

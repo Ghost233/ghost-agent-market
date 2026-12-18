@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const source = fileURLToPath(new URL('../../home-repo-coordinate/scripts/', import.meta.url));
 const { version } = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url)));
-// 只信任插件托管路径及已发布的 0.4.8–0.5.1 原版摘要。
+// 只信任插件托管路径及已发布的 0.4.8–0.5.4 原版摘要。
 const originals = {
   "new-worktree.sh": [],
   "new-worktree.mjs": [
