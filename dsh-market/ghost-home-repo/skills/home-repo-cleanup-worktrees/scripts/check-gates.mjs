@@ -39,7 +39,7 @@ const tasksValid =
   report.tasks.every(
     (task) =>
       typeof task?.repo === 'string' && task.repo.trim() && Number.isSafeInteger(task.issue) && task.issue > 0 &&
-      task.branch && task.base && /^[a-f0-9]{40}$/.test(task.head) && (task.path || task.pr),
+      task.branch && task.base && typeof task.head === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(task.head) && (task.path || task.pr),
   );
 const age = Date.now() - report?.checkedAt;
 const gatesValid =

@@ -100,7 +100,7 @@ for (const task of tasks) {
   if (typeof task?.repo !== 'string' || !task.repo || task.repo.includes('/') || ['.', '..'].includes(task.repo) || !positive(task.issue)) die(2, '无效的仓库或工单');
   if (!scoped) continue;
   const { path, branch, head, base, pr } = task;
-  if ((!path && !pr) || (path !== undefined && !isAbsolute(path)) || !/^[0-9a-f]{40}$/.test(head) ||
+  if ((!path && !pr) || (path !== undefined && !isAbsolute(path)) || typeof head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head) ||
       (pr !== undefined && !positive(pr)) || branch === base) die(2, "交付记录不完整或无效");
   for (const ref of [branch, base]) {
     if (typeof ref !== 'string' || ref.startsWith('-') || !await gitOk(['check-ref-format', 'refs/heads/' + ref], root)) die(2, '无效分支');

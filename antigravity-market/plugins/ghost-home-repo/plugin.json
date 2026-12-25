@@ -1,7 +1,7 @@
 {
   "name": "ghost-home-repo",
   "displayName": "Ghost Home Repo",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "Home Repo 跨仓库协作与交付技能包：worktree 隔离、边界核验、issue 体检、PR 审查图、收尾闸门与分支清理。",
   "author": {
     "name": "Ghost233",
