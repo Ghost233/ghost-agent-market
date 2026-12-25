@@ -27,4 +27,4 @@
 - **阻塞**：顶部附近使用 `Blocked by: NN, NN` 行。列出的所有文件均为 `resolved` 时，工单解除阻塞。
 - **前沿**：扫描 `.scratch/<effort>/issues/` 中开放、未阻塞且未认领的文件，编号最小者优先。
 - **认领**：开始任何工作前设置 `Status: claimed` 并保存。
-- **解决**：在 `## Answer` 标题下追加答案，设置 `Status: resolved`，再把上下文指针（摘要 + 链接）追加到 `map.md` 的 Decisions-so-far。
+- **解决**：在 `## Answer` 标题下追加答案，设置 `Status: resolved`，再把上下文指针（摘要 + 链接）添加到 `map.md` 的 `## Decisions so far` 标题下。

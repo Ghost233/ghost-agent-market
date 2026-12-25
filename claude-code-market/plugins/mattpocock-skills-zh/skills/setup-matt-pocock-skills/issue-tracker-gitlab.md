@@ -10,7 +10,7 @@
 - **评论 issue**：`glab issue note <number> --message "..."`。GitLab 把评论称为 note。
 - **添加/移除标签**：`glab issue update <number> --label "..."` / `--unlabel "..."`。多个标签可用逗号分隔，或重复传入 flag。
 - **关闭**：`glab issue close <number>`。该命令不接受关闭评论，因此先用 `glab issue note <number> --message "..."` 发布说明，再关闭。
-- **Merge request**：GitLab 把 PR 称为 merge request。使用 `glab mr create`、`glab mr view`、`glab mr note` 等；结构与 `gh pr ...` 相同，把 `pr` 换成 `mr`，把 `comment`/`--body` 换成 `note`/`--message`。
+- **Merge request**：GitLab 把 PR 称为 merge request。使用 `glab mr create`、`glab mr view`、`glab mr note create` 等：与 `gh pr ...` 相同，把 `pr` 换成 `mr`，用 `note create --message` 代替 `comment --body`。
 
 从 `git remote -v` 推断仓库；在 clone 内运行时 `glab` 会自动完成。
 
@@ -22,7 +22,7 @@
 
 - **读取 MR**：`glab mr view <number> --comments`，并用 `glab mr diff <number>` 获取 diff。
 - **列出待分类外部 MR**：`glab mr list -O json`，只保留作者不是项目成员或 owner 的 MR，即贡献者提交而非维护者正在进行的工作。
-- **评论/标签/关闭**：`glab mr note`、`glab mr update --label`/`--unlabel`、`glab mr close`。
+- **评论/标签/关闭**：`glab mr note create`、`glab mr update --label`/`--unlabel`、`glab mr close`。
 
 与 GitHub 不同，GitLab 分别为 issue 和 MR 编号；确认维护者所指入口后，`#42` 不存在歧义。
 
@@ -43,4 +43,4 @@
 - **阻塞**：优先使用 GitLab **原生阻塞链接**，这是规范且 UI 可见的表示。通过 note 发布 `/blocked_by #<n>` quick action：`glab issue note <child> --message "/blocked_by #<blocker>"`。原生阻塞链接属于 Premium/Ultimate 功能；免费层级或不可用时，在描述顶部使用 `Blocked by: #<n>, #<n>`。所有阻塞项关闭后工单解除阻塞。
 - **前沿查询**：运行 `glab api projects/:id/issues/<map>/links` 列出地图子项，只保留开放且带 `wayfinder:<type>` 标签的 issue，排除存在开放阻塞项——即通过 `glab api projects/:id/issues/<child-iid>/links` 查到指向开放 issue 的原生 `blocked_by` 链接，或 `Blocked by` 行中的某个 issue 仍然开放——或已有 assignee 的工单；按地图顺序取第一个。
 - **认领**：`glab issue update <n> --assignee @me`，这是会话第一次写操作。
-- **解决**：运行 `glab issue note <n> --message "<answer>"`，再运行 `glab issue close <n>`，最后把上下文指针（摘要 + 链接）追加到地图的 Decisions-so-far。
+- **解决**：运行 `glab issue note <n> --message "<answer>"`，再运行 `glab issue close <n>`，最后把上下文指针（摘要 + 链接）添加到地图的 `## Decisions so far` 标题下。

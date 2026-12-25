@@ -38,7 +38,7 @@
 
 ## 候选卡片
 
-图承担主要表达，文字应简短、直白，并自然使用 `/codebase-design` 词汇。每个候选项一个 `<article>`：
+图承担主要表达，文字应简短、直白，并自然使用 `codebase-design` 词汇。每个候选项一个 `<article>`：
 
 - **标题**：简短且直接描述深化，例如“合并 Order intake 流水线”。
 - **徽标行**：推荐强度（`Strong` 为祖母绿、`Worth exploring` 为琥珀、`Speculative` 为石板灰）和依赖类别（`in-process`、`local-substitutable`、`ports & adapters`、`mock`）。
@@ -102,7 +102,7 @@ Mermaid 排版不合适时，用带边框的 `<div>` 表示模块，在相对定
 
 ## 语气与词汇
 
-表达应简洁直白，但架构名词和动词必须来自 `/codebase-design`。
+表达应简洁直白，但架构名词和动词必须来自 `codebase-design`。
 
 必须使用：module、interface、implementation、depth、deep、shallow、seam、adapter、leverage、locality。
 

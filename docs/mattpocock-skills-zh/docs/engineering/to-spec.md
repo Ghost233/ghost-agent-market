@@ -42,7 +42,7 @@
 标签表示无需再分诊，完整到可供代理工作，是输入而非工作命令。但轮询此标签的[无人值守](https://www.aihero.dev/ai-coding-dictionary/afk)代理无法区分，会试图将 `ready-for-agent` 的整份规格一次建完，而不取切片工单。这是报告最多的问题。改变前，在 AFK 提示明确排除父规格，或 `/to-tickets` 运行后移标签。
 
 **为何不从追问直达 `/to-tickets`，跳过规格？**
-经常应该跳过。规格仅多会话工作值得，价值在工单可丢弃、规格保留。每张适合新窗口，随后删除或关闭，规格则统一保存理由。单会话没有收益，却增加[模型](https://www.aihero.dev/ai-coding-dictionary/model)可能偏移的综合步骤。追问后直接 `/implement`。
+经常应该跳过。规格仅多会话工作值得，价值在工单可丢弃、规格保留。每张适合一个新的[上下文窗口](https://www.aihero.dev/what-is-the-context-window)，随后删除或关闭，规格则统一保存理由。单会话没有收益，却增加[模型](https://www.aihero.dev/ai-coding-dictionary/model)可能偏移的综合步骤。追问后直接 `/implement`。
 
 **刚完成 wayfinder 地图，传什么？**
 主地图 issue，即 `/to-spec #<map_issue>`，不是单独决策工单。[wayfinder](https://aihero.dev/skills-wayfinder) 的产物是散落地图中的决策，而非交付项，`to-spec` 合成可构建文档。地图直交 `/implement` 会漏掉这步。

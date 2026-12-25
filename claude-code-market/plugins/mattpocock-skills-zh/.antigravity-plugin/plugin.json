@@ -1,7 +1,7 @@
 {
   "name": "mattpocock-skills-zh",
   "displayName": "Matt Pocock Skills (中文版)",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Matt Pocock《Skills for Real Engineers》的非官方中文翻译版，收录 27 个工程实践与生产力 skill（TDD、代码审查、规格实施、PR、复盘等）。",
   "author": { "name": "Ghost233", "url": "https://github.com/Ghost233" },
   "homepage": "https://github.com/Ghost233/ghost-agent-market",

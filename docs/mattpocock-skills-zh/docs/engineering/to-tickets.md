@@ -2,7 +2,7 @@
 
 `to-tickets` 把计划、[规格](https://www.aihero.dev/ai-coding-dictionary/spec)或当前对话拆成跟踪器中的一组**[工单](https://www.aihero.dev/ai-coding-dictionary/ticket)**。每张声明**阻塞边**：开始前哪些工单必须完成。
 
-每张是 **tracer bullet**：窄但完整地穿过所有变更层（schema、API、UI、测试），落地即可独立演示。这不同于按层拆、最后集成的直观做法。每张还需适合一个全新[上下文窗口](https://www.aihero.dev/ai-coding-dictionary/context-window)，因为从未看过规格的[会话](https://www.aihero.dev/ai-coding-dictionary/session)会接手。
+每张是 **[tracer bullet](https://www.aihero.dev/tracer-bullets)**：窄但完整地穿过所有变更层（schema、API、UI、测试），落地即可独立演示。这不同于按层拆、最后集成的直观做法。每张还需适合一个全新[上下文窗口](https://www.aihero.dev/ai-coding-dictionary/context-window)，因为从未看过规格的[会话](https://www.aihero.dev/ai-coding-dictionary/session)会接手。
 
 ## 何时使用
 
@@ -12,7 +12,7 @@
 | --- | --- |
 | 有规格 issue，跨会话构建 | `/to-tickets` 或 `/to-tickets #<spec_issue>` |
 | 计划仅在对话，未成文 | 直接读对话，不需规格 |
-| 整个变更适合一窗口 | [implement](https://aihero.dev/skills-implement)，跳过工单 |
+| 整个变更适合一个[上下文窗口](https://www.aihero.dev/what-is-the-context-window) | [implement](https://aihero.dev/skills-implement)，跳过工单 |
 | 尚无决策 | [grill-with-docs](https://aihero.dev/skills-grill-with-docs)，再 [to-spec](https://aihero.dev/skills-to-spec) |
 | [wayfinder](https://aihero.dev/skills-wayfinder) 地图已清空阻塞 | 先 [to-spec](https://aihero.dev/skills-to-spec) 合并地图，再 `/to-tickets` |
 

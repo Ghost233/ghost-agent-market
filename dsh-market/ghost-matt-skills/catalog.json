@@ -289,12 +289,12 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/ask-matt/SKILL.md",
       "target": "skills/ask-matt/SKILL.md",
-      "sha256": "dd4b86406c823b8e41cdccd08abd5df8b9a72cd8c4548185d0b73b745f0221ba"
+      "sha256": "7a624d8e47ccb0449008ac67721399efc1b953138cb1bdeb01fdfb3d84548ecf"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/code-review/SKILL.md",
       "target": "skills/code-review/SKILL.md",
-      "sha256": "8a89323579e5ba7ee13a36294001febae9c49b3988650a24e4ea9d977959af1d"
+      "sha256": "2c8a54fe8137c75c5f55da84d87f8e7a4ea7724397bfd4109e0b07e7179a1d05"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/codebase-design/DEEPENING.md",
@@ -334,7 +334,7 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/domain-modeling/SKILL.md",
       "target": "skills/domain-modeling/SKILL.md",
-      "sha256": "fe40194fb25e3a21865f571b76dc1f5e77d51bd581ca68bb399c549c0745d2ab"
+      "sha256": "305a703739fcc8701d7c516b5deaccb5d4554aee70b7c120ebd878fc1ca0ed35"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/grill-me/SKILL.md",
@@ -349,32 +349,32 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/grilling/SKILL.md",
       "target": "skills/grilling/SKILL.md",
-      "sha256": "0f1ae805d29a236eff538790e4b98808aef0b4be9033d5c9a9d5f38aecbeac67"
+      "sha256": "87932183d1fdb6a35080b8e44a1db8c3d5f6fd646b77f20cbd012ed5846d87cd"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/handoff/SKILL.md",
       "target": "skills/handoff/SKILL.md",
-      "sha256": "6681e814fd83ccacb528303ea404a6b8b978370fb681a15f7ec14e98057705c0"
+      "sha256": "1996a42765a722f3d70f4fd315f53fc22cb1353b9d509859cb86f7057c3d6219"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/implement/SKILL.md",
       "target": "skills/implement/SKILL.md",
-      "sha256": "27d0be41d994c6ee860c058a4fdbe92e060df721723172eb68fe34cc76e9a2ed"
+      "sha256": "f3ed0c75d6ad5d5cc3ad528139e7eeaf9399d03002291ce664217db3a6e8229c"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/implement-spec/SKILL.md",
       "target": "skills/implement-spec/SKILL.md",
-      "sha256": "9968b2e3b05fd75a4655e333d40dd11625b3bc87c6e4290b8ed1513fcc45f739"
+      "sha256": "01bfe97072cdf6690e9c110677991c905cc445e1ffa8084835f2a2ed08c76d84"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/improve-codebase-architecture/HTML-REPORT.md",
       "target": "skills/improve-codebase-architecture/HTML-REPORT.md",
-      "sha256": "5347217f61cbb319d82172cb56771131822890892d29dac91f89e01ec4fc3892"
+      "sha256": "aff6237b856f6ee8b673f8fa319cd4eb8070cfcda24b664e8d5e663ec64af569"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/improve-codebase-architecture/SKILL.md",
       "target": "skills/improve-codebase-architecture/SKILL.md",
-      "sha256": "ab405ecbd35c4b0ff4127625765a68b2a8e7a53495e873ae4b22d12a0258a22f"
+      "sha256": "8f221325769c999d0c498f7c56d7488e0c58d4eb2a7f58b45e2e5d940d00312f"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/pr/CREDITS.md",
@@ -394,7 +394,7 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/prototype/SKILL.md",
       "target": "skills/prototype/SKILL.md",
-      "sha256": "6ec396772df1f5a0dc4177186b584fdb5a3769046a0074f4a3f8625c6f7b8505"
+      "sha256": "f655ed808ae8c1c28d6144d717f3946e2ef2f2d049e7625c6161616ae9ac45e4"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/prototype/UI.md",
@@ -409,12 +409,12 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/retro/SKILL.md",
       "target": "skills/retro/SKILL.md",
-      "sha256": "eac6ab022bde2c5a458c4b9c44b79ce9cb039d340ac3439a749a7c473a752dc1"
+      "sha256": "3926ef90d4fd1ee3f56f55b66ace44e0d364c96bada2ac69271cd98e13d9e1e6"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/setup-matt-pocock-skills/SKILL.md",
       "target": "skills/setup-matt-pocock-skills/SKILL.md",
-      "sha256": "69e21080749cd3ee52b0ec7595caf7859d4960828b2ad64b15980dfcf93a0690"
+      "sha256": "5138a44d9862978d65a8f3379a1cedff8bd21b958456606d44949459e1fb33bb"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/setup-matt-pocock-skills/domain.md",
@@ -424,17 +424,17 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/setup-matt-pocock-skills/issue-tracker-github.md",
       "target": "skills/setup-matt-pocock-skills/issue-tracker-github.md",
-      "sha256": "ab4d2d1544cab41279d06e296697df8e7363b4722d8b7ad460b71eca2042e4c1"
+      "sha256": "4015b10d9a5f7fe15630fd3abf9b3b21948f626dd92c9acbaf5ff80a2902317e"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/setup-matt-pocock-skills/issue-tracker-gitlab.md",
       "target": "skills/setup-matt-pocock-skills/issue-tracker-gitlab.md",
-      "sha256": "6bdb18fda05f4e823b70adc21ecbbf9798328b94fc864060443378a48eb26246"
+      "sha256": "acbe39beec7db0d7c9620f46e4c85833ec3fc79d6069605bb4a31c9b4357ffb0"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/setup-matt-pocock-skills/issue-tracker-local.md",
       "target": "skills/setup-matt-pocock-skills/issue-tracker-local.md",
-      "sha256": "69435ff61772aeae1f65f006e77b7a5fb8ce7332fe24335cc8b3edc4a5f11ed2"
+      "sha256": "f9cfc9f3b94c08405e0c22b96c38a1cb9909686d2b6a86056b4159fbded7fcad"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/setup-matt-pocock-skills/triage-labels.md",
@@ -444,7 +444,7 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/tdd/SKILL.md",
       "target": "skills/tdd/SKILL.md",
-      "sha256": "a463368a5c37c27d6d89c0c7ca9eaf8ccf14e17f27e69f2962fd268f91aa33bb"
+      "sha256": "e68d92db40adb39b39fe845a5b46cca38170649027eed7ff4bf3b8ec5cd0082f"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/tdd/mocking.md",
@@ -457,14 +457,9 @@
       "sha256": "36d942b28017822a5b4e726b1c1e9ad40d8908e26e2aacc103bc2e8d84c69e6c"
     },
     {
-      "source": "codex-market/plugins/mattpocock-skills-zh/skills/teach/GLOSSARY-FORMAT.md",
-      "target": "skills/teach/GLOSSARY-FORMAT.md",
-      "sha256": "103234a400b323cf6b856df1269c00b35541ed2ba2bd49b54e9052176b4cf6c8"
-    },
-    {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/teach/LEARNING-RECORD-FORMAT.md",
       "target": "skills/teach/LEARNING-RECORD-FORMAT.md",
-      "sha256": "abe84862074fb4a62805c8f0c32c959d23b213aa0f72e0a18b7dfad507fcafce"
+      "sha256": "a030c02d58a3895f4f1a50bf8def4f00e7e094e8b2bd479f26e427019745aebe"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/teach/MISSION-FORMAT.md",
@@ -479,7 +474,7 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/teach/SKILL.md",
       "target": "skills/teach/SKILL.md",
-      "sha256": "2988f3b383e9892f4cb8e9c6f310e79e232d73acc34387f23e4f076b95a22908"
+      "sha256": "f86dd8c74c0b0f48e1a9c2f58c1f588bd853e9e464ae7bc3321806389d38e6e2"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/to-questionnaire/SKILL.md",
@@ -519,7 +514,7 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/wayfinder/SKILL.md",
       "target": "skills/wayfinder/SKILL.md",
-      "sha256": "46881702a114f8bfaa2e5f45e09acdb7f1df0ffc85b4f767ed5494a1ce73ab24"
+      "sha256": "e7964984dcaf119856eae3c43f08f596fb63970be656ad4221c4cbd440c7451e"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/wizard/SKILL.md",
@@ -529,7 +524,7 @@
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/wizard/template.sh",
       "target": "skills/wizard/template.sh",
-      "sha256": "acd3dfbd2c1c731af2110a8938244efb7aca8d44bac1b8f1a6c0e76cfe6b7fb2"
+      "sha256": "0fed72d0fd44153af4a75b7fa6ba47681c96d04bd78bc1a488ebdd199402e8a1"
     },
     {
       "source": "codex-market/plugins/mattpocock-skills-zh/skills/writing-for-agents/SKILL-MECHANICS.md",

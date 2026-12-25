@@ -1,4 +1,4 @@
-> 译者说明：本目录是上游 `58af1d77d729302e277e034758973e42561a63f8` 的资料参考快照，供阅读使用。27 个正式中文 skill 位于仓库的插件目录，安装和使用见[根 README](../../README.md)。这里保留的上游维护命令、脚本和机器发布清单按完整上游仓库布局解释；执行维护命令时，请切换到 `upstream/mattpocock-skills/` 子模块。此参考快照中的 `skills/` 仅收录未发布内容及分类说明，机器清单保留原始路径供对照。
+> 译者说明：本目录是上游 `688f28b1fffc493a91d0d92f4a41ec1a8a853194` 的资料参考快照，供阅读使用。27 个正式中文 skill 位于仓库的插件目录，安装和使用见[根 README](../../README.md)。这里保留的上游维护命令、脚本和机器发布清单按完整上游仓库布局解释；执行维护命令时，请切换到 `upstream/mattpocock-skills/` 子模块。此参考快照中的 `skills/` 仅收录未发布内容及分类说明，机器清单保留原始路径供对照。
 
 <p>
   <a href="https://www.aihero.dev/s/skills-newsletter">
@@ -95,6 +95,14 @@ npx skills@latest add mattpocock/skills -a <agent>  # cursor、opencode、devin�
 ```
 
 安装器询问选择哪些 skills 时，包含 `setup-matt-pocock-skills`。更新时运行 `npx skills@latest update`，再运行一次 `add` 以获取新 skills。
+
+要原样安装某个提交时的单个 skill，固定安装器版本并使用完整 SHA：
+
+```bash
+npx skills@1.10.1 add https://github.com/mattpocock/skills/tree/<full-sha>/skills/engineering/domain-modeling --copy
+```
+
+`skills-lock.json` 记录它来自哪个提交。
 
 </details>
 

@@ -84,7 +84,7 @@ src/packages/
 2. 在 `tests/example.test.ts` 临时添加深层导入，例如 `import { thing } from "../lib/impl"`。再次运行 `lint:boundaries`，必须因 `tests-through-entrypoints` **失败**。
 3. 撤销深层导入，再运行一次，必须**通过**。
 
-**完成标准：** 已观察到通过、深层导入导致失败、再通过。步骤 2 不失败，说明规则未正确接入，结束前先修复。
+**完成标准：** 已观察到通过、深层导入导致失败、再通过。步骤 2 不失败，说明规则未正确接入，结束前先修复。如果运行报告扫描到 0 个模块，说明 dependency-cruiser 无法解析项目使用的 TypeScript 版本：`npx depcruise --info` 会显示支持的版本范围。
 
 ### 7. 记录约定
 

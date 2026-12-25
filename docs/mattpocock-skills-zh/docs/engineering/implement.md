@@ -32,13 +32,13 @@
 
 按顺序五步：
 
-1. 读取工单或规格，确定接缝。
+1. 读取工单及其规格（如有），确定接缝。
 2. 在预先约定接缝驱动 [tdd](https://aihero.dev/skills-tdd)，逐切片红绿循环。
 3. 经常检查类型，途中运行单个测试文件。
 4. 最后运行一次完整测试套件。
 5. 将工作提交到当前分支。运行 [code-review](https://aihero.dev/skills-code-review) 审查，把后续修复另行提交。
 
-一次覆盖一张工单。[to-tickets](https://aihero.dev/skills-to-tickets) 产物是 tracer-bullet 纵向切片，大小适合一个新的[上下文窗口](https://www.aihero.dev/ai-coding-dictionary/context-window)，预期节奏为清空、实施一张、提交、再次清空。每张自包含，因此可以丢弃前一张的上下文。
+一次覆盖一张工单。[to-tickets](https://aihero.dev/skills-to-tickets) 产物是 tracer-bullet 纵向切片，大小适合一个新的[上下文窗口](https://www.aihero.dev/ai-coding-dictionary/context-window)，预期节奏为清空、实施一张、提交、再次清空。每次运行只需要自己的工单和规格，因此可以丢弃上一张工单的上下文。
 
 ## 预先约定的接缝
 
@@ -70,7 +70,7 @@
 
 **新会话 `/implement #2` 做了完全无关的事。**
 
-代理对照上下文的其他编号列表（todo 或清单）解析 `#2`，而非配置跟踪器。现在会从跟踪器获取引用，开始前说明标题，歧义时询问。核对标题；传 issue URL 或 `owner/repo#2` 可完全消除歧义。
+代理对照上下文的其他编号列表（todo 或清单）解析 `#2`，而非配置跟踪器。现在会从跟踪器获取传入的引用及其规格（如有），开始前说明工单标题，引用有歧义时询问。核对标题是否对应你要的工单；传 issue URL 或 `owner/repo#2` 可完全消除歧义。
 
 ## 正常工作的表现
 

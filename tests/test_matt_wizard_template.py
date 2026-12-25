@@ -43,6 +43,40 @@ class MattWizardTemplateTests(unittest.TestCase):
                 self.assertFalse((directory / "should-not-exist").exists())
                 self.assertFalse((directory / "other-marker").exists())
 
+    def test_undecodable_saved_value_is_reasked(self):
+        for template in TEMPLATES:
+            for function in ("ask", "ask_secret"):
+                with self.subTest(template=template, function=function), tempfile.TemporaryDirectory() as temp:
+                    directory = Path(temp)
+                    (directory / ".env").write_text('TOKEN="bad$value"\n')
+                    result = self.run_library(
+                        template, directory,
+                        function + ' TOKEN "prompt"\n[[ "$TOKEN" == replacement ]]',
+                        input_text="\nreplacement\n",
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.count("请重新输入"), 1)
+                    self.assertNotIn("unbound variable", result.stderr)
+
+    def test_missing_gh_warnings_keep_their_values(self):
+        for template in TEMPLATES:
+            with self.subTest(template=template), tempfile.TemporaryDirectory() as temp:
+                directory = Path(temp)
+                bin_directory = directory / "bin"
+                bin_directory.mkdir()
+                gh = bin_directory / "gh"
+                gh.write_text("#!/bin/sh\nexit 1\n")
+                gh.chmod(0o755)
+                result = self.run_library(
+                    template, directory,
+                    'set_secret TOKEN "value"\nset_var OTHER "value"\n',
+                    PATH=str(bin_directory) + os.pathsep + os.environ.get("PATH", ""),
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("已跳过 GitHub secret TOKEN：", result.stdout)
+                self.assertIn("已跳过 GitHub variable OTHER：", result.stdout)
+                self.assertNotIn("unbound variable", result.stderr)
+
     def test_env_upsert_preserves_symlink_permissions_and_other_keys(self):
         for template in TEMPLATES:
             with self.subTest(template=template), tempfile.TemporaryDirectory() as temp:

@@ -35,7 +35,7 @@
 | `assets/*` | 可复用组件，从共享样式表开始，让课程看起来属于同一系列 |
 | `NOTES.md` | 你说明的教学偏好 |
 
-关于这个列表有两点说明。多数主题适合术语表，但 skill 自带的 `GLOSSARY-FORMAT.md` 已不再被 `SKILL.md` 链接，所以只有你主动要求时才会创建（[issue #559](https://github.com/mattpocock/skills/issues/559)）。所有文件都写入运行 `/teach` 的目录。
+所有文件都写入运行 `/teach` 的目录。
 
 ## 记忆强度
 

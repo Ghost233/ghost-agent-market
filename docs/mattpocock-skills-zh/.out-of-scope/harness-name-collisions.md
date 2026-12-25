@@ -8,7 +8,9 @@
 
 环境怎样解析两个同名对象，是该环境的行为，不属于 skill。无论采用哪种解析方式，skill 文本本身都正确。
 
-解决办法是使用带命名空间的调用。Claude Code 插件以插件名称为每个 skill 提供命名空间，所以始终可明确调用我们的 skill：
+在 Claude Code 中，最简单的办法是关闭内置 skills：在 `~/.claude/settings.json` 中设置 `"disableBundledSkills": true`。这样每个名称只指向一个 skill，即使我们的某个 skill 用裸名称调用另一个 skill 也一样。
+
+否则，解决办法是使用带命名空间的调用。Claude Code 插件以插件名称为每个 skill 提供命名空间，所以始终可明确调用我们的 skill：
 
 ```
 /mattpocock-skills:research

@@ -44,7 +44,7 @@
 
 **会话很长，现在跑还是新会话？**
 
-默认 `retro` 审查当前会话，困难仍在窗口，是最好情况。已离开[高效上下文区](https://www.aihero.dev/ai-coding-dictionary/smart-zone)时，[清空](https://www.aihero.dev/ai-coding-dictionary/clearing)，新 `/retro` 指向日志中的旧会话。
+默认 `retro` 审查当前会话，困难仍在[上下文窗口](https://www.aihero.dev/what-is-the-context-window)，是最好情况。已离开[高效上下文区](https://www.aihero.dev/ai-coding-dictionary/smart-zone)时，[清空](https://www.aihero.dev/ai-coding-dictionary/clearing)，新 `/retro` 指向日志中的旧会话。
 
 **代理总犯同样错误，要往 `CLAUDE.md` 加一行吗？**
 

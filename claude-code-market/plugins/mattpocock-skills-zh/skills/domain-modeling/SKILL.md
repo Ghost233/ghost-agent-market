@@ -9,7 +9,7 @@ description: 构建并打磨项目领域模型。适用于讨论代码库术语�
 
 ## 文件结构
 
-大多数仓库只有一个上下文：
+大多数仓库只有一个[限界上下文](https://martinfowler.com/bliki/BoundedContext.html)，即 DDD 意义上的 bounded context：
 
 ```
 /
@@ -48,6 +48,10 @@ description: 构建并打磨项目领域模型。适用于讨论代码库术语�
 ### 收紧模糊语言
 
 用户使用模糊或过载的词时，提出精确的规范术语。“你说 account——指 Customer 还是 User？它们是不同概念。”
+
+### 限定泛称
+
+当泛称（action、event、status、type）在同一个上下文中可能指两种事物时，用所属概念**限定**它：说 **Message Action**，而不是 **Action**。跨上下文时保留简称：上下文已经**限定**了它。
 
 ### 讨论具体场景
 

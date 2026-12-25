@@ -13,8 +13,8 @@ set -euo pipefail
 # ──────────────────────────────────────────────────────────────────────────
 
 if [[ -t 1 ]] && command -v tput >/dev/null 2>&1 && [[ "$(tput colors 2>/dev/null || echo 0)" -ge 8 ]]; then
-  BOLD=$(tput bold); DIM=$(tput dim); RESET=$(tput sgr0)
-  BLUE=$(tput setaf 4); GREEN=$(tput setaf 2); YELLOW=$(tput setaf 3)
+  BOLD=$(tput bold || true); DIM=$(tput dim || printf '\033[2m'); RESET=$(tput sgr0 || true)
+  BLUE=$(tput setaf 4 || true); GREEN=$(tput setaf 2 || true); YELLOW=$(tput setaf 3 || true)
 else
   BOLD=""; DIM=""; RESET=""; BLUE=""; GREEN=""; YELLOW=""
 fi
@@ -90,7 +90,8 @@ confirm() {
 }
 
 # _existing KEY 读取 ENV_FILE 中 KEY 的当前值，
-# 还原 write_env 的单引号或普通 dotenv 双引号值。
+# 还原 write_env 的单引号或普通 dotenv 双引号值。KEY 未保存时返回 1，
+# 已保存但无法解码时返回 2，让调用方再次询问。
 _existing() {
   [[ -f "$ENV_FILE" ]] || return 1
   local line value sq="'\\''"; line=$(grep -E "^${1}=" "$ENV_FILE" | tail -n1) || return 1
@@ -98,21 +99,27 @@ _existing() {
   if [[ "$value" == \'*\' ]]; then value="${value:1:${#value}-2}"; value="${value//"$sq"/\'}"
   elif [[ "$value" == \"*\" ]]; then
     value="${value:1:${#value}-2}"
-    [[ "$value" == *[\\\$\"]* ]] && return 1   # 含转义、$ 或双引号，无法安全还原，重新询问
+    [[ "$value" == *[\\\$\"]* ]] && return 2   # 含转义、$ 或双引号，无法安全还原，返回 2，重新询问
   fi
   printf '%s' "$value"
 }
 
 # ask KEY "Prompt" 将输入存到 $KEY；再次运行时，
 # 将现有 .env 值作为默认值（回车保留）。输入可见，适用于非 secret，
-# 通过 Readline 编辑。遇到 EOF 且没有输入时失败。
+# 通过 Readline 编辑。遇到 EOF 且没有输入时失败。已保存却无法解码的值必须
+# 重新输入：只按回车会再次询问。
 ask() {
-  local key="$1" prompt="$2" current input s=$'\001' e=$'\002' p rc=0
-  current=$(_existing "$key" || true)
+  local key="$1" prompt="$2" current input s=$'\001' e=$'\002' p rc=0 existing_rc=0
+  current=$(_existing "$key") || existing_rc=$?
   # Readline 需要把颜色代码包在 \001..\002 中，才能正确定位光标。
   p="  $s$BOLD$e$prompt$s$RESET$e "
   [[ -n "$current" ]] && p+="$s$DIM$e[回车保留当前值]$s$RESET$e "
-  read -e -r -p "$p" input || rc=1
+  while :; do
+    input=""
+    read -e -r -p "$p" input || rc=1
+    (( existing_rc == 2 && !rc )) && [[ -z "$input" ]] || break
+    warn "无法读取 $ENV_FILE 中已保存的 ${key}，请重新输入"
+  done
   if (( rc )) && [[ -z "$input" ]]; then return 1; fi
   [[ -z "$input" && -n "$current" ]] && input="$current"
   printf -v "$key" '%s' "$input"
@@ -120,15 +127,20 @@ ask() {
 
 # ask_secret KEY "Prompt" 与 ask 相同，但隐藏输入。
 ask_secret() {
-  local key="$1" prompt="$2" current input rc=0
-  current=$(_existing "$key" || true)
-  if [[ -n "$current" ]]; then
-    printf '  %s%s%s %s[回车保留当前值]%s ' "$BOLD" "$prompt" "$RESET" "$DIM" "$RESET"
-  else
-    printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
-  fi
-  read -rs input || rc=1
-  printf '\n'
+  local key="$1" prompt="$2" current input rc=0 existing_rc=0
+  current=$(_existing "$key") || existing_rc=$?
+  while :; do
+    if [[ -n "$current" ]]; then
+      printf '  %s%s%s %s[回车保留当前值]%s ' "$BOLD" "$prompt" "$RESET" "$DIM" "$RESET"
+    else
+      printf '  %s%s%s ' "$BOLD" "$prompt" "$RESET"
+    fi
+    input=""
+    read -rs input || rc=1
+    printf '\n'
+    (( existing_rc == 2 && !rc )) && [[ -z "$input" ]] || break
+    warn "无法读取 $ENV_FILE 中已保存的 ${key}，请重新输入"
+  done
   if (( rc )) && [[ -z "$input" ]]; then return 1; fi
   [[ -z "$input" && -n "$current" ]] && input="$current"
   printf -v "$key" '%s' "$input"
@@ -162,7 +174,7 @@ set_secret() {
     fi
   fi
   SKIPPED+=("GitHub secret $name (请手动设置： gh secret set $name)")
-  warn "已跳过 GitHub secret $name：gh 尚未就绪，请稍后设置"
+  warn "已跳过 GitHub secret ${name}：gh 尚未就绪，请稍后设置"
 }
 
 # set_var NAME VALUE 设置 GitHub Actions 仓库变量（非 secret）。
@@ -175,7 +187,7 @@ set_var() {
     fi
   fi
   SKIPPED+=("GitHub variable $name")
-  warn "已跳过 GitHub variable $name：gh 尚未就绪，请稍后设置"
+  warn "已跳过 GitHub variable ${name}：gh 尚未就绪，请稍后设置"
 }
 
 # finish 清屏，再汇总已完成的配置。

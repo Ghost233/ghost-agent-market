@@ -1,6 +1,6 @@
 # 修改 `misc/` skills
 
-`skills/misc/` 中的 skills（`git-guardrails-claude-code`、`migrate-to-shoehorn`、`scaffold-exercises`、`setup-pre-commit`，以及以后进入这里的内容）已冻结。针对它们的缺陷报告、功能请求和 PR 会关闭。
+`skills/misc/` 中的 skills（`git-guardrails-claude-code`、`migrate-to-shoehorn`、`scaffold-exercises`，以及以后进入这里的内容）已冻结。针对它们的缺陷报告、功能请求和 PR 会关闭。
 
 ## 不属于维护范围的原因
 

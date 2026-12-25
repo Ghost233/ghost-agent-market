@@ -16,7 +16,7 @@
 - **需要结合代码库。** 使用 [grill-with-docs](https://aihero.dev/skills-grill-with-docs)。它运行相同访谈，但[保存状态](https://www.aihero.dev/ai-coding-dictionary/stateful)：读取代码，把所得内容保存在 `GLOSSARY.md` 和 ADRs 中。
 - **单次会话容纳不下。** 使用 [wayfinder](https://aihero.dev/skills-wayfinder)。它把工作绘制成地图，在地图中运行追问会话。
 
-关闭[计划模式](https://www.aihero.dev/ai-coding-dictionary/agent-mode)。计划模式会让代理急于产出计划，而这里需要它持续提问。
+关闭[计划模式](https://www.aihero.dev/ai-coding-dictionary/agent-mode)。[计划模式](https://www.aihero.dev/plan-mode-introduction)会让代理急于产出计划，而这里需要它持续提问。
 
 ## 对话中的主动参与
 

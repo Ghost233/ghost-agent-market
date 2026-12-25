@@ -33,7 +33,7 @@
 | --- | --- | --- |
 | **工单跟踪器** | 与 `git remote` 匹配的系统 | 总会询问，这是唯一真正选择 |
 | **分诊标签** | 保留五个标准名称：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix` | 仅安装 `triage` 时 |
-| **领域文档** | 单上下文：根目录 `GLOSSARY.md` 加 `docs/adr/` | 仅发现 monorepo 信号时，提议多上下文 `GLOSSARY-MAP.md` |
+| **领域文档** | 单上下文：根目录 `GLOSSARY.md` 加 `docs/adr/` | 仅发现多个限界上下文时，提议多上下文 `GLOSSARY-MAP.md` |
 
 跟踪器选项：
 

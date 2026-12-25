@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 ## 步骤
 
-1. 调用 Skill 工具并传入 `writing-for-agents`，获取写作风格指引。
+1. 调用 Skill 工具并传入 `writing-for-agents`，获取面向引导文件（steering files）的写作风格指引。
 
 2. 阅读用户指定会话的一手来源，可能需要搜索本机上的会话日志。用户未指定会话时，默认回顾当前会话。
 

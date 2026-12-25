@@ -53,6 +53,9 @@ ADR 三项测试缺任何一项都不写。容易撤销的选择直接撤销即�
 
 ## 常见问题
 
+**我需要 `GLOSSARY.md` 还是 `GLOSSARY-MAP.md`？**
+先从一个 `GLOSSARY.md` 开始。数[限界上下文](https://martinfowler.com/bliki/BoundedContext.html)，而不是 package：一个有二十个 package 的 monorepo 也能共享同一套语言。当同一个词在仓库两处含义不同，而且两种含义都正确时，再改用 `GLOSSARY-MAP.md`。要拆分，运行 `/domain-modeling split GLOSSARY.md by bounded context`。每个上下文得到自己的 `GLOSSARY.md`，仓库根的映射链接到它们。
+
 **我的 `GLOSSARY.md` 有 500、1,000、3,000 行，怎么办？**
 体积是症状，原因是混入了实现细节与不属于术语表的决策。直接要求：`/grill-with-docs make my GLOSSARY.md more concise and remove any implementation details from it`。大部分膨胀内容会移除。只有文件已精简、仍涵盖读者不愿同时记住的两个领域时，才用 `GLOSSARY-MAP.md` 拆分。拆膨胀文件只会得到多个膨胀文件。skill 目前指引不足以预防增长，跟踪 issue 仍未关闭。
 

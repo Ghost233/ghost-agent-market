@@ -52,7 +52,7 @@ description: 扫描代码库中的模块深化机会，以可视化 HTML 报告�
 
 报告末尾给出**首要推荐**及其优先原因。
 
-领域命名必须来自 `GLOSSARY.md`，架构词汇必须来自 `$codebase-design`。例如 `GLOSSARY.md` 定义了 Order，就说 “Order intake module”，不要说 “FooBarHandler” 或 “Order service”。
+领域命名必须来自 `GLOSSARY.md`，架构词汇必须来自 `codebase-design`。例如 `GLOSSARY.md` 定义了 Order，就说 “Order intake module”，不要说 “FooBarHandler” 或 “Order service”。
 
 若候选项与 ADR 冲突，只在摩擦足以值得重启决定时提出，并在卡片中明确警告，例如“与 ADR-0007 冲突，但值得重启讨论，因为……”。不要列出所有被 ADR 理论上禁止的重构。
 
@@ -60,9 +60,9 @@ description: 扫描代码库中的模块深化机会，以可视化 HTML 报告�
 
 ### 3. 深入追问
 
-用户选择候选项后，调用 Skill 工具并传入 `grilling`，围绕约束、依赖、深化后模块的形状、接缝背后的内容和保留下来的测试逐步决策。
+用户选择候选项后，调用 Skill 工具两次，分别传入 `grilling` 和 `domain-modeling`。围绕约束、依赖、深化后模块的形状、接缝背后的内容和保留下来的测试，与他们逐步决策。
 
-决定形成时，调用 Skill 工具并传入 `domain-modeling`，同步维护领域模型：
+决定形成时，就地产生副作用：
 
 - 深化模块使用了 `GLOSSARY.md` 中没有的概念时，立即添加；文件不存在则按需创建。
 - 对话中澄清了模糊术语时，立即更新 `GLOSSARY.md`。

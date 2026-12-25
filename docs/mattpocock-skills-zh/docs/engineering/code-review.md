@@ -54,7 +54,7 @@ Spec 维度要求规格存在且能找到。按以下顺序寻找：
 - **插件 marketplace。** 每个 skill 带 `mattpocock-skills:` 前缀，而不带前缀的名字难以访问内置命令。
 - **直接安装 skills。** 本地文件优先，本 skill 遮蔽内置命令。
 
-一种办法是彻底移除 Claude Code 内置 skills，可省下大量[上下文](https://www.aihero.dev/ai-coding-dictionary/context)，冲突也不再重要。遮蔽本身也可视为 Claude Code [运行框架](https://www.aihero.dev/ai-coding-dictionary/harness)的缺陷（skill 作者应可自由命名）；另一种办法是重命名本地副本。`npx skills update` 会撤销 frontmatter 修改或目录重命名。用户报告的持久办法是派生一个新名称的 skill，并从托管集合移除 `code-review`。记录派生时的提交，方便手工重新同步。
+推荐的答案是在 `~/.claude/settings.json` 中设置 `"disableBundledSkills": true`，关闭 Claude Code 的内置 skills。这可省下大量[上下文](https://www.aihero.dev/ai-coding-dictionary/context)，冲突也不再重要，按名称调用 `code-review` 的 [implement](https://aihero.dev/skills-implement) 与 [implement-spec](https://aihero.dev/skills-implement-spec) 也会到达这一个。遮蔽本身也可视为 Claude Code [运行框架](https://www.aihero.dev/ai-coding-dictionary/harness)的缺陷（skill 作者应可自由命名）；另一种办法是重命名本地副本。`npx skills update` 会撤销 frontmatter 修改或目录重命名。用户报告的持久办法是派生一个新名称的 skill，并从托管集合移除 `code-review`。记录派生时的提交，方便手工重新同步。
 
 **它的子代理不断再次调用 `/code-review`，派发更多代理。**
 
