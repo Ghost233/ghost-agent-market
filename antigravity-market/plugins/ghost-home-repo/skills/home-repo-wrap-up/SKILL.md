@@ -58,10 +58,13 @@ description: 收尾本批 Home Repo 任务时，检查 Git 交付和会话归档
 {"sessionId":"session-示例","tasks":[{"repo":"Example","issue":12,"path":"/worktrees/task","branch":"fix/task","head":"0123456789abcdef0123456789abcdef01234567","base":"release","pr":34}]}
 ```
 
-每条记录写明仓库、工单、来源分支、交付时完整 SHA 和实际目标分支。有 PR 必填编号。没有 PR 的工作树必须给绝对路径。只核对 PR 时省略 path，不据此删除工作树。执行分支没有独立 PR 时单独核实提交归属，不能套用集成 PR。
+确认本批没有关联工单时，直接报告「Issue：没有」。没有交付记录时跳过脚本，不提交空清单。有交付的无工单任务省略 `issue` 或填 `null`，照常核对 Git、PR 和测试。有关联工单的任务必须填写真实编号，编号待确认或查询失败时报告「待核对」，不得当作没有。
+
+每条记录写明仓库、来源分支、交付时完整 SHA 和实际目标分支。有 PR 必填编号。没有 PR 的工作树必须给绝对路径。只核对 PR 时省略 path，不据此删除工作树。执行分支没有独立 PR 时单独核实提交归属，不能套用集成 PR。
 
 ```bash
 node <技能目录>/scripts/wrap-up.mjs --root <home> --plan <会话清单> --fetch --json > <报告路径>
+# 仅在所有任务都有关联工单且准备清理时运行
 node <清理技能目录>/scripts/check-gates.mjs <报告路径> <home> <会话清单>
 ```
 
@@ -78,7 +81,7 @@ node <清理技能目录>/scripts/check-gates.mjs <报告路径> <home> <会话�
 
 ## 检查通过后的清理
 
-确认报告与文档等产物已归档、总 issue 的 task list 已更新。五道闸门均为 OK 后，通过当前宿主支持的方式调用 `home-repo-cleanup-worktrees`，传入同一份新报告、本批清单以及本会话的 worktree 和分支归属证据。清理技能逐项复核后执行并汇报。用户明确要求仅检查时，保留结果，不触发清理。
+清单含无工单任务时保留工作树和分支，不进入自动清理，也不得删减清单。其余任务确认报告与文档等产物已归档，有总 issue 时确认其 task list 已更新。五道闸门均为 OK 后，通过当前宿主支持的方式调用 `home-repo-cleanup-worktrees`，传入同一份新报告、本批清单以及本会话的 worktree 和分支归属证据。清理技能逐项复核后执行并汇报。用户明确要求仅检查时，保留结果，不触发清理。
 
 ## 不要做
 

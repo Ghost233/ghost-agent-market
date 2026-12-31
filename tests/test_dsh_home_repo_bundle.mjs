@@ -181,6 +181,19 @@ for (const format of ['sha1', 'sha256']) {
   assert.deepEqual(readFileSync(wrapGhCalls, 'utf8').trim().split('\n').slice(2).map(line => JSON.parse(line).args.slice(0,3)), [
     ['issue','view','101'], ['issue','view','101'], ['pr','view','285'], ['pr','view','268'],
   ]);
+  writeFileSync(wrapGhCalls, '');
+  savePlan([{...deliveries[0], issue: undefined}, {...deliveries[1], issue: null}]);
+  const noIssue = verifyScope('--plan', planFile);
+  assert.equal(noIssue.status, 0, noIssue.stderr);
+  const report = JSON.parse(noIssue.stdout);
+  assert.deepEqual(report.gates[4].map(row => row.text), deliveries.map(task => `FixtureRepo ${task.branch} Issue：没有`));
+  assert.equal(report.gates[5][0].sev, 'OK');
+  assert.equal(checkCleanupGates(report).status, 2, '无工单的报告不扩大自动清理权限');
+  assert.deepEqual(readFileSync(wrapGhCalls, 'utf8').trim().split('\n').map(line => JSON.parse(line).args.slice(0,3)), [
+    ['pr','view','285'], ['pr','view','268'],
+  ]);
+  savePlan([{...deliveries[0], issue: 0}]);
+  assert.equal(verifyScope('--plan', planFile).status, 2);
   savePlan([{...deliveries[0], base:'test'}]);
   assert.equal(verifyScope('--plan', planFile).status, 2);
   savePlan([{...deliveries[0], head:'0'.repeat(fixtureHead.length)}]);

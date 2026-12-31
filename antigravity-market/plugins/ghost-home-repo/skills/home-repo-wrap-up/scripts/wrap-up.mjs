@@ -5,7 +5,7 @@
 //   node wrap-up.mjs --root <home> --plan <file> [--json] [--fetch]
 //   node wrap-up.mjs --root <home> --issues "Repo#12,Repo#13"
 //
-// 完整清单为 {sessionId,tasks:[{repo,issue,branch,head,base,path?,pr?}]}。纯工单清单只查状态。
+// 完整清单为 {sessionId,tasks:[{repo,issue?,branch,head,base,path?,pr?}]}。纯工单清单只查状态。
 //
 // 设计边界（重要）:
 //   只检查**清单里点到的任务**：对应 issue、对应分支、对应 worktree。
@@ -97,7 +97,7 @@ if (scoped) {
 if (!tasks.length) die(2, '清单是空的');
 const positive = n => Number.isSafeInteger(n) && n > 0;
 for (const task of tasks) {
-  if (typeof task?.repo !== 'string' || !task.repo || task.repo.includes('/') || ['.', '..'].includes(task.repo) || !positive(task.issue)) die(2, '无效的仓库或工单');
+  if (typeof task?.repo !== 'string' || !task.repo || task.repo.includes('/') || ['.', '..'].includes(task.repo) || (task.issue != null && !positive(task.issue))) die(2, '无效的仓库或工单');
   if (!scoped) continue;
   const { path, branch, head, base, pr } = task;
   if ((!path && !pr) || (path !== undefined && !isAbsolute(path)) || typeof head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head) ||
@@ -113,18 +113,22 @@ const issues = new Map();
 const fetched = new Set();
 for (const task of tasks) {
   const { repo, issue, path, branch, head, base, pr } = task;
-  const key = repo + '#' + issue;
+  const key = issue == null ? repo : repo + '#' + issue;
   const add = (id, sev, text) => gates[id].push({ sev, text: key + ' ' + text });
   const dir = join(root, repo);
   if (!existsSync(join(dir, '.git'))) die(2, '找不到仓库 ' + repo);
   const slug = await gitSlug(dir);
-  if (!issues.has(key)) {
-    const view = slug ? await ghJson(['issue', 'view', String(issue), '--repo', slug, '--json', 'number,state']) : null;
-    if (slug && (view?.number !== issue || !['OPEN', 'CLOSED'].includes(view.state))) die(2, '工单响应不匹配');
-    issues.set(key, view?.state ?? 'UNKNOWN');
+  if (issue == null) {
+    add(4, 'OK', branch + ' Issue：没有');
+  } else {
+    if (!issues.has(key)) {
+      const view = slug ? await ghJson(['issue', 'view', String(issue), '--repo', slug, '--json', 'number,state']) : null;
+      if (slug && (view?.number !== issue || !['OPEN', 'CLOSED'].includes(view.state))) die(2, '工单响应不匹配');
+      issues.set(key, view?.state ?? 'UNKNOWN');
+    }
+    const state = issues.get(key);
+    add(4, state === 'CLOSED' ? 'OK' : 'WARN', state + (state === 'OPEN' ? '，请核对验收条件' : ''));
   }
-  const state = issues.get(key);
-  add(4, state === 'CLOSED' ? 'OK' : 'WARN', state + (state === 'OPEN' ? '，请核对验收条件' : ''));
   if (!scoped) {
     for (const id of [1, 2, 3]) add(id, 'WARN', '仅核对工单，缺少本会话交付清单');
     continue;
